@@ -34,6 +34,16 @@ public class UnitFormatterTests
     public void Convert_InvalidNumber_Throws() =>
         FluentActions.Invoking(() => UnitFormatter.Convert("abc", "B", "KB")).Should().Throw<FormatException>();
 
+    // "Infinity", "NaN" and numbers past double's range parse as doubles but are no amount: refused, so
+    // the converter empties the other box instead of showing "0".
+    [Theory]
+    [InlineData("Infinity")]
+    [InlineData("NaN")]
+    [InlineData("1e400")]
+    [InlineData("1e306")]   // finite, but past double's range once in bytes
+    public void Convert_NonFiniteAmounts_Throw(string value) =>
+        FluentActions.Invoking(() => UnitFormatter.Convert(value, "GB", "B")).Should().Throw<FormatException>();
+
     [Theory]
     [InlineData("1", "X", "B")]
     [InlineData("1", "B", "X")]

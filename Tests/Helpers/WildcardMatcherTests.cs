@@ -18,6 +18,8 @@ public class WildcardMatcherTests
     [InlineData("hello", "h*x", false)]
     [InlineData("hello", "hell", false)]
     [InlineData("hello", "?ello", true)]
+    [InlineData("a*bc", "a*", true)]        // a '*' in the text: the pattern's '*' is still a wildcard
+    [InlineData("a?c", "a?", false)]
     [InlineData("ab", "a?c", false)]
     [InlineData("abc", "a*c", true)]
     [InlineData("aXXXc", "a*c", true)]

@@ -73,6 +73,15 @@ public sealed class TextFileAnalyzer : ITextFileAnalyzer
         }
     }
 
+    /// <summary>The last line the positive selectors name (<see cref="int.MaxValue"/> for an open-ended range).</summary>
+    private static int LastLine(HashSet<int> indices, (int A, int B)[] ranges)
+    {
+        var last = 0;
+        foreach (var index in indices) last = Math.Max(last, index);
+        foreach (var (_, end) in ranges) last = Math.Max(last, end);
+        return last == 0 ? int.MaxValue : last;
+    }
+
     /// <summary>
     /// Tail-reader fast path. Returns <c>null</c> when the file is UTF-16 (caller falls back to the
     /// sequential path).
@@ -213,9 +222,12 @@ public sealed class TextFileAnalyzer : ITextFileAnalyzer
         if (ringCapacity > 0) ring = new string[ringCapacity];
 
         var posIndices = selector.PosIndices;
+        // Only positive lines, none open-ended: reading stops after the last one (a large file is not
+        // read to its end at every check).
+        var lastLine = ringCapacity > 0 ? int.MaxValue : LastLine(posIndices, posRanges);
         int i = 0;
         string? current;
-        while ((current = reader.ReadLine()) is not null)
+        while (i < lastLine && (current = reader.ReadLine()) is not null)
         {
             i++;
             if (ring is not null)

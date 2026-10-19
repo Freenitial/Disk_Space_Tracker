@@ -88,6 +88,77 @@ public sealed class FileSystemConditionServiceTests : IDisposable
         _sut.TestLocked(file, shouldBeUsed: true, retries: 0).Should().BeTrue();
     }
 
+    // A running program is mapped without any handle on its file: Windows says which processes use
+    // it, in a folder the user may write to and in one the user may not (System32).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Locked_RunningProgram_IsInUse_UntilItEnds(bool copy)
+    {
+        var system = Path.Combine(Environment.SystemDirectory, "PING.EXE");
+        var exe = system;
+        if (copy)
+        {
+            exe = Path.Combine(_dir, "running.exe");
+            File.Copy(system, exe);
+        }
+        if (!copy && System.Diagnostics.Process.GetProcessesByName("PING").Length > 0) return;
+
+        using var running = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "-n 30 127.0.0.1")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+        })!;
+        try
+        {
+            _sut.TestLocked(exe, shouldBeUsed: true, retries: 0).Should().BeTrue();
+        }
+        finally
+        {
+            running.Kill();
+            running.WaitForExit();
+        }
+        _sut.TestLocked(exe, shouldBeUsed: false, retries: 0).Should().BeTrue();
+    }
+
+    // On a network share, a program running on the server that holds the share: Windows lists no
+    // process for it there, the write open meets it.
+    [Fact]
+    public void Locked_RunningProgram_ThroughANetworkShare_IsInUse()
+    {
+        var exe = Path.Combine(_dir, "shared.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), exe);
+        var unc = @"\\localhost\" + exe[0] + "$" + exe[2..];
+        if (!File.Exists(unc)) return;
+
+        using var running = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "-n 30 127.0.0.1")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+        })!;
+        try
+        {
+            _sut.TestLocked(unc, shouldBeUsed: true, retries: 0).Should().BeTrue();
+        }
+        finally
+        {
+            running.Kill();
+            running.WaitForExit();
+        }
+        _sut.TestLocked(unc, shouldBeUsed: false, retries: 0).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Locked_ReadOnlyProgramNobodyUses_IsFree()
+    {
+        var exe = Path.Combine(_dir, "readonly.exe");
+        File.WriteAllText(exe, "MZ and the rest");
+        File.SetAttributes(exe, FileAttributes.ReadOnly);
+        _sut.TestLocked(exe, shouldBeUsed: true, retries: 0).Should().BeFalse();
+    }
+
     [Fact]
     public void Locked_MissingFile_IsNotInUse()
     {

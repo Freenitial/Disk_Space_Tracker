@@ -23,6 +23,13 @@
             <Color x:Key="DstPausedColor">#FFF1C40F</Color>
             <Color x:Key="DstResetColor">#FFBEBEBE</Color>
             <Color x:Key="DstTabHeaderColor">#FF26262A</Color>
+            <!-- Raised surface: the selected tab and its page, the preset menu. -->
+            <Color x:Key="DstSurfaceColor">#FF2A2B30</Color>
+            <Color x:Key="DstSurfaceBorderColor">#FF3C3E45</Color>
+            <Color x:Key="DstHoverColor">#FF34363D</Color>
+            <Color x:Key="DstMutedFgColor">#FF9A9CA5</Color>
+            <Color x:Key="DstDangerColor">#FFE74C3C</Color>
+            <Color x:Key="DstWarnColor">#FFF39C12</Color>
 
             <SolidColorBrush x:Key="DstBg" Color="{StaticResource DstBgColor}" />
             <SolidColorBrush x:Key="DstFg" Color="{StaticResource DstFgColor}" />
@@ -35,6 +42,17 @@
             <SolidColorBrush x:Key="DstPaused" Color="{StaticResource DstPausedColor}" />
             <SolidColorBrush x:Key="DstReset" Color="{StaticResource DstResetColor}" />
             <SolidColorBrush x:Key="DstTabHeader" Color="{StaticResource DstTabHeaderColor}" />
+            <SolidColorBrush x:Key="DstSurface" Color="{StaticResource DstSurfaceColor}" />
+            <SolidColorBrush x:Key="DstSurfaceBorder" Color="{StaticResource DstSurfaceBorderColor}" />
+            <SolidColorBrush x:Key="DstHover" Color="{StaticResource DstHoverColor}" />
+            <SolidColorBrush x:Key="DstMutedFg" Color="{StaticResource DstMutedFgColor}" />
+            <SolidColorBrush x:Key="DstDanger" Color="{StaticResource DstDangerColor}" />
+            <SolidColorBrush x:Key="DstWarn" Color="{StaticResource DstWarnColor}" />
+            <!-- Trigger switches (Styles/ControlStyles.axaml). -->
+            <SolidColorBrush x:Key="DstSwitchOffTrack" Color="#FF2E2F35" />
+            <SolidColorBrush x:Key="DstSwitchOffBorder" Color="#FF5A5C66" />
+            <SolidColorBrush x:Key="DstSwitchOffKnob" Color="#FF8E909A" />
+            <SolidColorBrush x:Key="DstSwitchOnHover" Color="#FF45D987" />
         </ResourceDictionary>
     </Styles.Resources>
 
@@ -129,6 +147,23 @@
         <Setter Property="CaretBrush" Value="Transparent" />
     </Style>
 
+    <!-- Disabled controls fade (a drive list locked during a session, a button whose command runs). -->
+    <Style Selector="Button:disabled, ComboBox:disabled, CheckBox:disabled, RadioButton:disabled">
+        <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="TextBox:disabled">
+        <Setter Property="Opacity" Value="0.6" />
+    </Style>
+
+    <!-- Keyboard focus: a thin light-blue frame around the control instead of Fluent's thick white one. -->
+    <Style Selector="Button, CheckBox, RadioButton, ComboBox, TabItem">
+        <Setter Property="FocusAdorner">
+            <FocusAdornerTemplate>
+                <Border BorderThickness="1" BorderBrush="{StaticResource DstAccentLight}" CornerRadius="3" Margin="-2" />
+            </FocusAdornerTemplate>
+        </Setter>
+    </Style>
+
     <!-- ============== TextBlock ============== -->
     <Style Selector="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
@@ -160,12 +195,14 @@
         <Setter Property="Template">
             <ControlTemplate TargetType="CheckBox">
                 <Grid Background="Transparent" ColumnDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <!-- The box's color is the theme's, not the control's BorderBrush: Fluent's theme sets
+                         that one Transparent while checked (a state setter, which outranks this style). -->
                     <Border Grid.Column="0"
                             x:Name="Box"
                             Width="13" Height="13"
                             Background="Transparent"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
+                            BorderBrush="{StaticResource DstAccent}"
+                            BorderThickness="1"
                             VerticalAlignment="Center">
                         <!-- Tick stroke is DstAccent (blue check on a transparent box). -->
                         <Path x:Name="Tick"
@@ -236,7 +273,7 @@
                                  Width="12" Height="12"
                                  HorizontalAlignment="Center"
                                  VerticalAlignment="Center"
-                                 Stroke="{TemplateBinding BorderBrush}"
+                                 Stroke="{StaticResource DstAccent}"
                                  StrokeThickness="1"
                                  Fill="Transparent" />
                         <!-- Inner dot is DstAccent (blue). -->
@@ -315,7 +352,7 @@
                     </Border>
                     <Popup x:Name="PART_Popup"
                            PlacementTarget="{TemplateBinding}"
-                           Placement="Bottom"
+                           Placement="BottomEdgeAlignedLeft"
                            IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
                            IsLightDismissEnabled="True"
                            MinWidth="{Binding $parent[ComboBox].Bounds.Width}">
@@ -348,39 +385,126 @@
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
     </Style>
 
-    <!-- ============== TabControl/TabItem (compact tab strip, no inner padding) ============== -->
+    <!--
+      ============== TabControl/TabItem (folder tabs) ==============
+      The selected tab and its page share one raised surface (DstSurface) under a 2px accent bar, so
+      the tab reads as the front of the page; the other tabs sit flat on the window background with
+      muted text. Padding=0 so the inner Canvas (515 wide) fits inside a 517 wide TabControl with
+      only the 1+1 px border on each side.
+    -->
     <Style Selector="TabControl">
-        <Setter Property="Background" Value="{StaticResource DstBg}" />
-        <Setter Property="BorderBrush" Value="{StaticResource DstBorder}" />
+        <Setter Property="Background" Value="{StaticResource DstSurface}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DstSurfaceBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <!-- Padding=0 so the inner Canvas (515 wide) fits inside a 517 wide TabControl
-             with only the 1+1 px border on each side. -->
         <Setter Property="Padding" Value="0" />
+        <Setter Property="Template">
+            <ControlTemplate TargetType="TabControl">
+                <DockPanel>
+                    <ItemsPresenter x:Name="PART_ItemsPresenter"
+                                    DockPanel.Dock="Top"
+                                    ZIndex="1"
+                                    ItemsPanel="{TemplateBinding ItemsPanel}" />
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="0,4,4,4">
+                        <ContentPresenter x:Name="PART_SelectedContentHost"
+                                          Padding="{TemplateBinding Padding}"
+                                          Content="{TemplateBinding SelectedContent}"
+                                          ContentTemplate="{TemplateBinding SelectedContentTemplate}" />
+                    </Border>
+                </DockPanel>
+            </ControlTemplate>
+        </Setter>
+        <Setter Property="ItemsPanel">
+            <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="2" />
+            </ItemsPanelTemplate>
+        </Setter>
     </Style>
     <Style Selector="TabItem">
-        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
-        <Setter Property="Foreground" Value="#FFBEBEBE" />
-        <Setter Property="Padding" Value="9,2" />
-        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="MinHeight" Value="0" />
         <Setter Property="Height" Value="22" />
-        <Setter Property="FontFamily" Value="Arial" />
-        <Setter Property="FontSize" Value="12" />
         <Setter Property="Margin" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate TargetType="TabItem">
+                <Panel>
+                    <!-- One pixel lower than the strip: it covers the page's top border, so the
+                         selected tab and its page join without a line between them. -->
+                    <Border x:Name="Face"
+                            Margin="0,0,0,-1"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="Transparent"
+                            BorderThickness="1,1,1,0"
+                            CornerRadius="4,4,0,0"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter x:Name="PART_ContentPresenter"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Center"
+                                          Content="{TemplateBinding Header}"
+                                          ContentTemplate="{TemplateBinding HeaderTemplate}" />
+                    </Border>
+                    <Border x:Name="Bar"
+                            Height="2"
+                            Margin="1,0"
+                            VerticalAlignment="Top"
+                            CornerRadius="2,2,0,0"
+                            Background="{StaticResource DstAccentLight}"
+                            IsVisible="False" />
+                </Panel>
+            </ControlTemplate>
+        </Setter>
     </Style>
-    <Style Selector="TabItem:selected">
-        <Setter Property="Background" Value="{StaticResource DstBg}" />
+    <Style Selector="TabItem TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource DstMutedFg}" />
+    </Style>
+    <Style Selector="TabItem:pointerover /template/ Border#Face">
+        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
+    </Style>
+    <Style Selector="TabItem:pointerover TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource DstFg}" />
+    </Style>
+    <Style Selector="TabItem:selected /template/ Border#Face">
+        <Setter Property="Background" Value="{StaticResource DstSurface}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DstSurfaceBorder}" />
+    </Style>
+    <Style Selector="TabItem:selected /template/ Border#Bar">
+        <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="TabItem:selected TextBlock">
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
     </Style>
 
     <!-- The LogsSidebar uses a ListBox with a Grid item template rather than a DataGrid
          (the Avalonia.Controls.DataGrid package is not AOT-compatible). -->
 
-    <!-- ============== GroupBox-like Border (used in Auto tabs) ============== -->
-    <Style Selector="Border.groupSurface">
+    <!-- ============== Dialog buttons (Report, process picker, messages) ============== -->
+    <Style Selector="Button.dialog">
+        <Setter Property="Padding" Value="14,0" />
+        <Setter Property="Height" Value="26" />
+        <Setter Property="CornerRadius" Value="3" />
+    </Style>
+
+    <!-- Compact list rows (process picker), in step with the rest of the theme. -->
+    <Style Selector="ListBox.compact">
         <Setter Property="Background" Value="{StaticResource DstBg}" />
         <Setter Property="BorderBrush" Value="{StaticResource DstBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="ListBox.compact ListBoxItem">
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <!-- ============== GroupBox-like Border (used in Auto tabs) ============== -->
+    <Style Selector="Border.groupSurface">
+        <Setter Property="Background" Value="#33000000" />
+        <Setter Property="BorderBrush" Value="{StaticResource DstSurfaceBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="3" />
         <Setter Property="Padding" Value="4" />
     </Style>
 
@@ -410,13 +534,127 @@
         <Setter Property="Background" Value="#66000000" />
     </Style>
 
-    <!-- ============== Hover-only X glyph in preset list ============== -->
+    <!--
+      ============== Preset menu (Controls/PresetMenuButton.axaml) ==============
+      A flat "ghost" button on the tab strip opens a compact menu: borderless rows that light up on
+      hover, the name editor of "Save current…" in place, and a delete glyph that shows on hover and
+      asks for a second click.
+    -->
+    <Style Selector="Button.ghost">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="9,0" />
+        <Setter Property="Foreground" Value="{StaticResource DstMutedFg}" />
+        <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover">
+        <Setter Property="Foreground" Value="{StaticResource DstFg}" />
+    </Style>
+    <Style Selector="Button.ghost:pressed /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstHover}" />
+    </Style>
+    <!-- The menu's buttons show keyboard focus as a highlight, not a frame (none after a click). -->
+    <Style Selector="Button.ghost:focus-visible /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
+    </Style>
+    <Style Selector="Button.ghost:focus-visible">
+        <Setter Property="Foreground" Value="{StaticResource DstFg}" />
+    </Style>
+
+    <Style Selector="FlyoutPresenter.dstMenu">
+        <Setter Property="Background" Value="{StaticResource DstSurface}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DstSurfaceBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="3" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <Style Selector="Button.menuItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Height" Value="26" />
+        <Setter Property="Padding" Value="9,0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.menuItem:pointerover /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstHover}" />
+    </Style>
+    <Style Selector="Button.menuItem:pressed /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
+    </Style>
+    <Style Selector="Button.menuItem:focus-visible /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstHover}" />
+    </Style>
+
+    <Style Selector="Button.menuAction">
+        <Setter Property="Background" Value="{StaticResource DstAccent}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Button.menuAction:focus-visible /template/ Border#Bg">
+        <Setter Property="BorderBrush" Value="{StaticResource DstFg}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.menuAction:disabled /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstHover}" />
+    </Style>
+    <Style Selector="Button.menuAction:disabled TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource DstMutedFg}" />
+    </Style>
+    <Style Selector="Button.menuAction.overwrite">
+        <Setter Property="Background" Value="{StaticResource DstWarn}" />
+    </Style>
+    <Style Selector="TextBlock.onWarn">
+        <Setter Property="Foreground" Value="#FF1E1E1E" />
+    </Style>
+    <Style Selector="Button.menuAction.overwrite:pointerover /template/ Border#Bg">
+        <Setter Property="Background" Value="#FFF5AB3A" />
+    </Style>
+
+    <Style Selector="TextBox.menuName">
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="BorderBrush" Value="{StaticResource DstAccent}" />
+    </Style>
+    <Style Selector="TextBox.menuName:focus /template/ Border">
+        <Setter Property="BorderBrush" Value="{StaticResource DstAccentLight}" />
+    </Style>
+    <Style Selector="TextBox.menuName:pointerover /template/ Border">
+        <Setter Property="BorderBrush" Value="{StaticResource DstAccentLight}" />
+    </Style>
+
+    <Style Selector="TextBlock.accent">
+        <Setter Property="Foreground" Value="{StaticResource DstAccentLight}" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+        <Setter Property="Foreground" Value="{StaticResource DstMutedFg}" />
+    </Style>
+
     <Style Selector="Button.deleteGlyph">
         <Setter Property="Opacity" Value="0" />
+        <Setter Property="Width" Value="NaN" />
+        <Setter Property="MinWidth" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Padding" Value="5,0" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Foreground" Value="{StaticResource DstFg}" />
+        <Setter Property="Foreground" Value="{StaticResource DstMutedFg}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FocusAdorner" Value="{x:Null}" />
         <Setter Property="Transitions">
             <Transitions>
                 <DoubleTransition Property="Opacity" Duration="0:0:0.1" />
@@ -426,7 +664,23 @@
     <Style Selector="Grid.presetRow:pointerover Button.deleteGlyph">
         <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="Button.deleteGlyph:pointerover">
-        <Setter Property="Foreground" Value="#FFE74C3C" />
+    <Style Selector="Button.deleteGlyph:pointerover, Button.deleteGlyph:focus-visible">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="Foreground" Value="{StaticResource DstDanger}" />
+    </Style>
+    <Style Selector="Button.deleteGlyph:pointerover /template/ Border#Bg">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.deleteGlyph.armed">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="Button.deleteGlyph.armed /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstDanger}" />
+    </Style>
+    <Style Selector="Button.deleteGlyph.armed:pointerover /template/ Border#Bg">
+        <Setter Property="Background" Value="#FFF0604F" />
     </Style>
 </Styles>

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using DiskSpaceTracker.Helpers;
+using DiskSpaceTracker.Interop;
 
 namespace DiskSpaceTracker.Services;
 
@@ -112,11 +113,14 @@ public sealed class FileSystemConditionService : IFileSystemConditionService
 
     /// <summary>
     /// True when another program holds the file open: opening it with no sharing then fails with a
-    /// sharing (or lock) violation. Read-write access first; when write access is refused (read-only
-    /// attribute, ACL), read access, which detects another program's handle just as well, so a
-    /// read-only file nobody uses is not taken for one in use. A missing file is not in use. Null
-    /// (unknown) when the file cannot be examined at all: not even readable, a folder, an invalid
-    /// name, a drive or network error. The probe's own handle is closed at once.
+    /// sharing (or lock) violation, whatever access the other program asked for. The probe asks for
+    /// read access only: a write open is refused on a read-only file or where the user may not write,
+    /// which says nothing about another program, and a read-only file nobody uses is free. A program file
+    /// ("MZ": a running .exe, a loaded .dll) is mapped by Windows without any handle: for it alone, a
+    /// read-write probe meets the mapping, and where writing is refused Windows is asked which
+    /// processes use it (<see cref="FileUsers"/>). A missing file is not in use. Null
+    /// (unknown) when the file cannot be examined at all: not readable, a folder, an invalid name, a
+    /// drive or network error. The probe's own handle is closed at once.
     /// </summary>
     private static bool? IsFileLocked(string path, int retries, int retryDelayMs)
     {
@@ -125,8 +129,17 @@ public sealed class FileSystemConditionService : IFileSystemConditionService
 
         for (int attempt = 0; ; attempt++)
         {
-            var probe = OpenExclusively(path, FileAccess.ReadWrite);
-            if (probe == Probe.Denied) probe = OpenExclusively(path, FileAccess.Read);
+            var probe = OpenExclusively(path, FileAccess.Read, out var program);
+            // A program file: a running program or a loaded library is mapped by Windows without a
+            // handle, which a write open meets (a sharing violation; on a network share too). Where
+            // the user may not write (Program Files, Windows, a read-only file), Windows is asked which
+            // processes use the file instead: slower (some 30 ms), so only then.
+            if (probe == Probe.Free && program)
+            {
+                var write = OpenExclusively(path, FileAccess.ReadWrite, out _);
+                if (write == Probe.InUse || (write == Probe.Denied && FileUsers.AnyOther(path) == true))
+                    probe = Probe.InUse;
+            }
             switch (probe)
             {
                 case Probe.InUse when attempt < retries:
@@ -148,11 +161,15 @@ public sealed class FileSystemConditionService : IFileSystemConditionService
     private const int ErrorSharingViolation = 32;
     private const int ErrorLockViolation = 33;
 
-    private static Probe OpenExclusively(string path, FileAccess access)
+    /// <param name="program">Whether the file starts with "MZ" (read through the probe's handle).</param>
+    private static Probe OpenExclusively(string path, FileAccess access, out bool program)
     {
+        program = false;
         try
         {
-            using var fs = new FileStream(path, FileMode.Open, access, FileShare.None);
+            using var fs = new FileStream(path, FileMode.Open, access, FileShare.None, bufferSize: 0);
+            Span<byte> head = stackalloc byte[2];
+            program = fs.ReadAtLeast(head, 2, throwOnEndOfStream: false) == 2 && head[0] == 'M' && head[1] == 'Z';
             return Probe.Free;
         }
         catch (FileNotFoundException) { return Probe.Missing; }

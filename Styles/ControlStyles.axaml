@@ -3,14 +3,9 @@
         xmlns:ctl="using:DiskSpaceTracker.Controls">
 
     <!--
-      TriggerSwitch geometry:
-        Unchecked: square (12x12, gray) at (0, 1), red line (7x3) at (12, 5).
-                   Square right edge = line left edge → they touch.
-        Checked:   green line (9x3) at (0, 5), square (12x12, gray) at (9, 1).
-                   Line right edge = square left edge → they touch (with overlap).
-        GfxBlock total width: 22, height: 14 (SquareSize=12 plus line geometry).
-      A Canvas is used instead of a Grid so each shape stays at its exact (x,y) and the
-      square + line visibly meet without any sub-pixel gap from layout rounding.
+      TriggerSwitch: the caption, then a pill-shaped track (26x14) holding a round knob (8x8).
+      Off: dark track, gray knob on the left. On: green track, white knob slid to the right.
+      The knob slides and the colors fade (150 ms) so the change of state reads at a glance.
     -->
     <Style Selector="ctl|TriggerSwitch">
         <Setter Property="Cursor" Value="Hand" />
@@ -20,54 +15,78 @@
         <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FocusAdorner">
+            <FocusAdornerTemplate>
+                <Border BorderThickness="1" BorderBrush="{DynamicResource DstAccentLight}" CornerRadius="3" Margin="-3,-2" />
+            </FocusAdornerTemplate>
+        </Setter>
         <Setter Property="Template">
             <ControlTemplate TargetType="ctl:TriggerSwitch">
-                <Grid Background="Transparent" ColumnDefinitions="Auto,4,Auto" VerticalAlignment="Center">
+                <Grid Background="Transparent" ColumnDefinitions="Auto,7,Auto" VerticalAlignment="Center">
                     <TextBlock Grid.Column="0"
+                               x:Name="Caption"
                                Text="{TemplateBinding Caption}"
-                               Foreground="{DynamicResource DstFg}"
+                               Foreground="{DynamicResource DstMutedFg}"
                                FontFamily="Arial"
                                FontSize="12"
                                VerticalAlignment="Center" />
-                    <Canvas Grid.Column="2"
-                            Width="22" Height="14"
+                    <Border Grid.Column="2"
+                            x:Name="Track"
+                            Width="26" Height="14"
+                            CornerRadius="7"
+                            Background="{DynamicResource DstSwitchOffTrack}"
+                            BorderBrush="{DynamicResource DstSwitchOffBorder}"
+                            BorderThickness="1"
                             VerticalAlignment="Center">
-                        <!-- Unchecked: square 12x12 left, line 7x3 directly to its right -->
-                        <Rectangle x:Name="SquareOff"
-                                   Canvas.Left="0" Canvas.Top="1"
-                                   Width="12" Height="12"
-                                   Fill="#FF787878" />
-                        <Rectangle x:Name="LineOff"
-                                   Canvas.Left="12" Canvas.Top="5"
-                                   Width="7" Height="3"
-                                   Fill="#FFA02828" />
-                        <!-- Checked: line 9x3 left, square 12x12 directly to its right -->
-                        <Rectangle x:Name="LineOn"
-                                   Canvas.Left="0" Canvas.Top="5"
-                                   Width="9" Height="3"
-                                   Fill="#FF2ECC71"
-                                   IsVisible="False" />
-                        <Rectangle x:Name="SquareOn"
-                                   Canvas.Left="9" Canvas.Top="1"
-                                   Width="12" Height="12"
-                                   Fill="#FF787878"
-                                   IsVisible="False" />
-                    </Canvas>
+                        <Border.Transitions>
+                            <Transitions>
+                                <BrushTransition Property="Background" Duration="0:0:0.15" />
+                                <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+                            </Transitions>
+                        </Border.Transitions>
+                        <Ellipse x:Name="Knob"
+                                 Width="8" Height="8"
+                                 Margin="2,0,0,0"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource DstSwitchOffKnob}"
+                                 RenderTransform="translateX(0px)">
+                            <Ellipse.Transitions>
+                                <Transitions>
+                                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15">
+                                        <TransformOperationsTransition.Easing>
+                                            <CubicEaseOut />
+                                        </TransformOperationsTransition.Easing>
+                                    </TransformOperationsTransition>
+                                    <BrushTransition Property="Fill" Duration="0:0:0.15" />
+                                </Transitions>
+                            </Ellipse.Transitions>
+                        </Ellipse>
+                    </Border>
                 </Grid>
             </ControlTemplate>
         </Setter>
     </Style>
 
-    <Style Selector="ctl|TriggerSwitch:checked /template/ Rectangle#SquareOff">
-        <Setter Property="IsVisible" Value="False" />
+    <Style Selector="ctl|TriggerSwitch:pointerover /template/ Border#Track">
+        <Setter Property="BorderBrush" Value="{DynamicResource DstAccentLight}" />
     </Style>
-    <Style Selector="ctl|TriggerSwitch:checked /template/ Rectangle#LineOff">
-        <Setter Property="IsVisible" Value="False" />
+    <Style Selector="ctl|TriggerSwitch:pointerover /template/ TextBlock#Caption">
+        <Setter Property="Foreground" Value="{DynamicResource DstFg}" />
     </Style>
-    <Style Selector="ctl|TriggerSwitch:checked /template/ Rectangle#LineOn">
-        <Setter Property="IsVisible" Value="True" />
+    <Style Selector="ctl|TriggerSwitch:checked /template/ TextBlock#Caption">
+        <Setter Property="Foreground" Value="{DynamicResource DstFg}" />
     </Style>
-    <Style Selector="ctl|TriggerSwitch:checked /template/ Rectangle#SquareOn">
-        <Setter Property="IsVisible" Value="True" />
+    <Style Selector="ctl|TriggerSwitch:checked /template/ Border#Track">
+        <Setter Property="Background" Value="{DynamicResource DstStarted}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DstStarted}" />
+    </Style>
+    <Style Selector="ctl|TriggerSwitch:checked:pointerover /template/ Border#Track">
+        <Setter Property="BorderBrush" Value="{DynamicResource DstSwitchOnHover}" />
+        <Setter Property="Background" Value="{DynamicResource DstSwitchOnHover}" />
+    </Style>
+    <Style Selector="ctl|TriggerSwitch:checked /template/ Ellipse#Knob">
+        <Setter Property="RenderTransform" Value="translateX(12px)" />
+        <Setter Property="Fill" Value="White" />
     </Style>
 </Styles>

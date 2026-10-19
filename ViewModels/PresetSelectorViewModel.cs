@@ -11,9 +11,9 @@ using DiskSpaceTracker.Services;
 namespace DiskSpaceTracker.ViewModels;
 
 /// <summary>
-/// Backing for the "Presets" menu button. Provides the list of saved presets, exposes "Save
-/// current" and "Delete" commands, and translates between the live <see cref="AutomationPanelViewModel"/>
-/// and the on-disk <see cref="PresetEntry"/> DTO.
+/// Backing for the "Presets" menu button. Provides the list of saved presets, the name editor of
+/// "Save current…" (typed in the menu itself), the "Delete" command, and translates between the live
+/// <see cref="AutomationPanelViewModel"/> and the on-disk <see cref="PresetEntry"/> DTO.
 /// </summary>
 public sealed partial class PresetSelectorViewModel : ViewModelBase
 {
@@ -44,11 +44,22 @@ public sealed partial class PresetSelectorViewModel : ViewModelBase
     public void Reload()
     {
         PresetNames.Clear();
-        PresetData data;
-        try { data = _store.Load(); }
-        catch (Exception) { return; }
-        foreach (var name in data.Items.Keys.OrderBy(static n => n, StringComparer.OrdinalIgnoreCase))
-            PresetNames.Add(name);
+        try
+        {
+            var data = _store.Load();
+            foreach (var name in data.Items.Keys.Where(static n => !string.IsNullOrWhiteSpace(n))
+                         .OrderBy(static n => n, StringComparer.OrdinalIgnoreCase))
+                PresetNames.Add(name);
+        }
+        catch (Exception)
+        {
+            // An empty list.
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(NameExists));
+            OnPropertyChanged(nameof(SaveLabel));
+        }
     }
 
     /// <summary>
@@ -74,38 +85,85 @@ public sealed partial class PresetSelectorViewModel : ViewModelBase
     {
         if (_panel is null || string.IsNullOrEmpty(name)) return;
         if (await LoadOrTellAsync($"Preset '{name}' could not be applied") is not { } data) return;
-        if (!data.Items.TryGetValue(name, out var entry)) return;
+        if (!data.Items.TryGetValue(name, out var entry))
+        {
+            // Deleted from presets.json meanwhile (another instance, a hand edit): say so, show the file's list.
+            Reload();
+            await _dialogs.ShowMessageAsync("Presets", $"Preset '{name}' is no longer in presets.json.");
+            return;
+        }
         ApplyEntry(_panel, entry);
     }
 
-    /// <summary>Prompt for a name then save the current panel state.</summary>
-    [RelayCommand]
-    private async Task SaveAsAsync()
-    {
-        if (_panel is null) return;
+    /// <summary>True while the menu shows the name editor of "Save current…" in place of the button.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NameExists))]
+    [NotifyPropertyChangedFor(nameof(SaveLabel))]
+    public partial bool IsNaming { get; set; }
 
-        var name = await _dialogs.PromptTextAsync("Save preset", "Choose a title");
-        if (string.IsNullOrWhiteSpace(name)) return;
+    /// <summary>The name typed in the menu for the preset to save.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NameExists))]
+    [NotifyPropertyChangedFor(nameof(SaveLabel))]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmSaveCommand))]
+    public partial string NewName { get; set; } = string.Empty;
+
+    /// <summary>True when saving under <see cref="NewName"/> replaces a preset: the menu says so.</summary>
+    public bool NameExists
+    {
+        get
+        {
+            if (!IsNaming) return false;
+            var name = NewName.Trim();
+            return PresetNames.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>The caption of the menu's save button: "Overwrite" over an existing preset.</summary>
+    public string SaveLabel => NameExists ? "Overwrite" : "Save";
+
+    /// <summary>Show the name editor in the menu.</summary>
+    [RelayCommand]
+    private void BeginSave()
+    {
+        NewName = string.Empty;
+        IsNaming = true;
+    }
+
+    /// <summary>Close the name editor without saving.</summary>
+    [RelayCommand]
+    public void CancelSave()
+    {
+        IsNaming = false;
+        NewName = string.Empty;
+    }
+
+    private bool CanConfirmSave() => !string.IsNullOrWhiteSpace(NewName);
+
+    /// <summary>
+    /// Save the current panel state under the typed name (spaces around it dropped). A preset of that
+    /// name is replaced: the button said "Overwrite".
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanConfirmSave))]
+    private async Task ConfirmSaveAsync()
+    {
+        var name = NewName.Trim();
+        if (_panel is null || name.Length == 0) return;
 
         if (await LoadOrTellAsync($"Preset '{name}' could not be saved") is not { } data) return;
-        if (data.Items.ContainsKey(name))
-        {
-            var overwrite = await _dialogs.ConfirmAsync("Confirm", $"Preset '{name}' already exists. Overwrite?");
-            if (!overwrite) return;
-        }
-
+        // Over a preset whose name differs only by case, the name takes the new spelling.
+        data.Items.Remove(name);
         data.Items[name] = SnapshotEntry(_panel);
         await SaveAsync(data, $"Preset '{name}' could not be saved");
         Reload();
+        CancelSave();
     }
 
-    /// <summary>Delete a named preset after a confirmation.</summary>
+    /// <summary>Delete a named preset (the menu asks for a second click first).</summary>
     [RelayCommand]
     public async Task DeleteAsync(string? name)
     {
         if (string.IsNullOrEmpty(name)) return;
-        var ok = await _dialogs.ConfirmAsync("Confirm", $"Delete preset '{name}'?");
-        if (!ok) return;
         if (await LoadOrTellAsync($"Preset '{name}' could not be deleted") is not { } data) return;
         data.Items.Remove(name);
         await SaveAsync(data, $"Preset '{name}' could not be deleted");
@@ -213,7 +271,8 @@ public sealed partial class PresetSelectorViewModel : ViewModelBase
 
         foreach (var tab in panel.Tabs)
         {
-            if (!entry.Tabs.TryGetValue(tab.Kind.DisplayName(), out var t)) continue;
+            // A tab the preset lacks (a hand-edited file) takes the defaults, not whatever it held.
+            if (!entry.Tabs.TryGetValue(tab.Kind.DisplayName(), out var t)) t = new PresetTabData();
 
             tab.AllConditions = t.AllConditions;
             tab.AfterActions.Loop = t.After.Loop;

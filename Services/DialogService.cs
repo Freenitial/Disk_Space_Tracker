@@ -20,7 +20,7 @@ public sealed class DialogService : IDialogService
 
     public DialogService(IServiceProvider services) => _services = services;
 
-    public async Task<string?> PickFileOrFolderAsync(string title = "Select a File or Folder")
+    public async Task<string?> PickFileOrFolderAsync(string title = "Select a file")
     {
         var window = ResolveMainWindow();
         if (window is null) return null;
@@ -48,15 +48,6 @@ public sealed class DialogService : IDialogService
         return await dialog.ShowDialog<string?>(window).ConfigureAwait(true);
     }
 
-    public async Task<bool> ConfirmAsync(string title, string message)
-    {
-        var window = ResolveMainWindow();
-        if (window is null) return false;
-
-        var dialog = new ConfirmWindow(title, message);
-        return await dialog.ShowDialog<bool>(window).ConfigureAwait(true);
-    }
-
     public async Task ShowMessageAsync(string title, string message)
     {
         var window = ResolveMainWindow();
@@ -64,15 +55,6 @@ public sealed class DialogService : IDialogService
 
         var dialog = new MessageWindow(title, message);
         await dialog.ShowDialog(window).ConfigureAwait(true);
-    }
-
-    public async Task<string?> PromptTextAsync(string title, string label, string seed = "")
-    {
-        var window = ResolveMainWindow();
-        if (window is null) return null;
-
-        var dialog = new TextPromptWindow(title, label, seed);
-        return await dialog.ShowDialog<string?>(window).ConfigureAwait(true);
     }
 
     public async Task ShowReportAsync(string content)

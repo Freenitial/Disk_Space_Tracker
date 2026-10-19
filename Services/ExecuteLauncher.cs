@@ -147,6 +147,12 @@ public sealed class ExecuteLauncher : IExecuteLauncher
         string inner = exe is null
             ? arguments
             : string.IsNullOrWhiteSpace(arguments) ? $"\"{exe}\"" : $"\"{exe}\" {arguments}";
+        // cmd refuses a network (UNC) current directory and falls back to the Windows folder, where a
+        // script's relative paths would then act: pushd maps the folder to a drive letter first (and
+        // popd frees it afterwards). No parentheses around the command: a ')' in its arguments would
+        // end them. cmd reads "a && b & c" as "(a && b) & c", and popd does nothing after a failed pushd.
+        if (workingDirectory.StartsWith(@"\\", StringComparison.Ordinal))
+            return StartProcessRaw(Cmd, $"/s /c \"pushd \"{workingDirectory}\" && {inner} & popd\"", Environment.SystemDirectory);
         return StartProcessRaw(Cmd, $"/s /c \"{inner}\"", workingDirectory);
     }
 

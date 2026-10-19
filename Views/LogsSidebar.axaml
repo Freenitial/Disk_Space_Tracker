@@ -67,6 +67,9 @@
                             </Border>
                         </ControlTemplate>
                     </Setter>
+                    <Style Selector="^:pointerover /template/ Border#RowBg">
+                        <Setter Property="Background" Value="{DynamicResource DstTabHeader}" />
+                    </Style>
                 </ControlTheme>
             </ListBox.ItemContainerTheme>
             <ListBox.ItemTemplate>
@@ -88,7 +91,8 @@
                                        Padding="4,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource DstFg}"
                                        FontFamily="Arial" FontSize="12"
-                                       TextTrimming="CharacterEllipsis" />
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding Message}" />
                         </Grid>
                     </Border>
                 </DataTemplate>

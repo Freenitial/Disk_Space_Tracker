@@ -9,7 +9,7 @@
              VerticalAlignment="Top"
              Width="515"
              Height="179"
-             Background="{DynamicResource DstBg}">
+             Background="Transparent">
 
     <!--
       Layout: left rail (0..80) for Conditions/After groups, then an 8px gap, then the
@@ -158,32 +158,28 @@
                    Text="At line n°"
                    Foreground="{DynamicResource DstAutoMuted}"
                    VerticalAlignment="Center" />
-        <TextBox   Canvas.Left="155" Canvas.Top="153" Width="44" Height="18"
+        <TextBox   Canvas.Left="155" Canvas.Top="154" Width="44" Height="20"
                    PlaceholderText="(any)"
                    Text="{Binding Conditions.TextFile.LineNumber, Mode=TwoWay}" />
-        <RadioButton Canvas.Left="213" Canvas.Top="154" Width="32" Height="20"
-                     GroupName="CmpGroup" Content="="
-                     Foreground="{DynamicResource DstAutoMuted}"
-                     IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=Equal}" />
-        <RadioButton Canvas.Left="253" Canvas.Top="154" Width="40" Height="20"
-                     GroupName="CmpGroup" Content="!="
-                     Foreground="{DynamicResource DstAutoMuted}"
-                     IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=NotEqual}" />
-        <RadioButton Canvas.Left="298" Canvas.Top="154" Width="34" Height="20"
-                     GroupName="CmpGroup" Content="*"
-                     Foreground="{DynamicResource DstAutoMuted}"
-                     IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=Contains}" />
-        <RadioButton Canvas.Left="342" Canvas.Top="154" Width="44" Height="20"
-                     GroupName="CmpGroup" Content="!*"
-                     Foreground="{DynamicResource DstAutoMuted}"
-                     IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=NotContains}" />
-        <RadioButton Canvas.Left="390" Canvas.Top="154" Width="54" Height="20"
-                     GroupName="CmpGroup" Content="Starts"
-                     Foreground="{DynamicResource DstAutoMuted}"
-                     IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=StartsWith}" />
-        <RadioButton Canvas.Left="447" Canvas.Top="154" Width="60" Height="20"
-                     GroupName="CmpGroup" Content="Ends"
-                     Foreground="{DynamicResource DstAutoMuted}"
-                     IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=EndsWith}" />
+        <StackPanel Canvas.Left="213" Canvas.Top="154" Height="20" Orientation="Horizontal" Spacing="16">
+            <RadioButton GroupName="CmpGroup" Content="="
+                         Foreground="{DynamicResource DstAutoMuted}"
+                         IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=Equal}" />
+            <RadioButton GroupName="CmpGroup" Content="!="
+                         Foreground="{DynamicResource DstAutoMuted}"
+                         IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=NotEqual}" />
+            <RadioButton GroupName="CmpGroup" Content="*"
+                         Foreground="{DynamicResource DstAutoMuted}"
+                         IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=Contains}" />
+            <RadioButton GroupName="CmpGroup" Content="!*"
+                         Foreground="{DynamicResource DstAutoMuted}"
+                         IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=NotContains}" />
+            <RadioButton GroupName="CmpGroup" Content="Starts"
+                         Foreground="{DynamicResource DstAutoMuted}"
+                         IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=StartsWith}" />
+            <RadioButton GroupName="CmpGroup" Content="Ends"
+                         Foreground="{DynamicResource DstAutoMuted}"
+                         IsChecked="{Binding Conditions.TextFile.Comparison, Mode=TwoWay, Converter={StaticResource ComparisonOperatorConverter}, ConverterParameter=EndsWith}" />
+        </StackPanel>
     </Canvas>
 </UserControl>

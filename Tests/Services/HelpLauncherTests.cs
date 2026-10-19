@@ -22,6 +22,9 @@ public class HelpLauncherTests
             html.Should().StartWith("<!doctype html>");
             html.Should().Contain("data-l=\"en\"").And.Contain("data-l=\"fr\"");
             html.Should().NotContain("src=\"http").And.NotContain("@LOGO@");
+            // The page shows the version that wrote it.
+            HelpLauncher.Version.Should().MatchRegex(@"^\d+\.\d+\.\d+$");
+            html.Should().NotContain("{{VERSION}}").And.Contain("v" + HelpLauncher.Version);
         }
         finally
         {

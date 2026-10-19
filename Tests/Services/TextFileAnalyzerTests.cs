@@ -118,4 +118,17 @@ public sealed class TextFileAnalyzerTests : IDisposable
     [Fact]
     public void NonexistentFile_ReturnsFalse() =>
         _sut.Test(Path.Combine(_dir, "does-not-exist.txt"), "x", "1", ComparisonOperator.Equal).Should().BeFalse();
+
+    // Positive lines only, none open-ended: the file is not read past the last one (a lock on the rest
+    // would make any read of it fail, and the condition false).
+    [Fact]
+    public void PositiveLines_AreNotReadPast()
+    {
+        var f = WriteUtf8("first\nsecond\n" + new string('x', 200_000) + "\n");
+        using var held = new FileStream(f, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        held.Lock(100_000, 100_000);
+        _sut.Test(f, "zzz", "1:2", ComparisonOperator.NotContains).Should().BeTrue();
+        _sut.Test(f, "second", "2", ComparisonOperator.Equal).Should().BeTrue();
+        _sut.Test(f, "zzz", "3", ComparisonOperator.NotContains).Should().BeFalse("line 3 cannot be read");
+    }
 }

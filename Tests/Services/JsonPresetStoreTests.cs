@@ -59,6 +59,37 @@ public class JsonPresetStoreTests
         }
     }
 
+    // The comparison is read as written by hand (its name or its radio label), never making the whole
+    // file invalid; preset names and tab names ignore case.
+    [Fact]
+    public void Load_HandWrittenComparisons_AndNamesInAnyCase()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "presets.json");
+        File.WriteAllText(path, """
+            { "items": {
+                "Backup": { "tabs": { "START (IF RESET)": { "conditions": { "textFile": { "comparison": "contains" } } } } },
+                "b": { "tabs": { "Reset": { "conditions": { "textFile": { "comparison": "!*" } } } } },
+                "c": { "tabs": { "Reset": { "conditions": { "textFile": { "comparison": 4 } } } } },
+                "d": { "tabs": { "Reset": { "conditions": { "textFile": { "comparison": "nonsense" } } } } },
+                "e": { "tabs": { "Reset": { "conditions": { "textFile": { "comparison": 42 } } } } }
+            } }
+            """);
+        try
+        {
+            var data = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance).Load();
+            data.Items["backup"].Tabs["Start (if reset)"].Conditions.TextFile.Comparison.Should().Be(Models.ComparisonOperator.Contains);
+            data.Items["B"].Tabs["reset"].Conditions.TextFile.Comparison.Should().Be(Models.ComparisonOperator.NotContains);
+            data.Items["c"].Tabs["Reset"].Conditions.TextFile.Comparison.Should().Be(Models.ComparisonOperator.StartsWith);
+            data.Items["d"].Tabs["Reset"].Conditions.TextFile.Comparison.Should().Be(Models.ComparisonOperator.Equal);
+            data.Items["e"].Tabs["Reset"].Conditions.TextFile.Comparison.Should().Be(Models.ComparisonOperator.Equal);
+            File.Exists(path + ".invalid").Should().BeFalse();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     // A second invalid file does not overwrite the first one set aside.
     [Fact]
     public void Load_InvalidFiles_AreSetAsideSideBySide()

@@ -20,5 +20,11 @@ public partial class MessageWindow : Window
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
+    protected override void OnOpened(System.EventArgs e)
+    {
+        base.OnOpened(e);
+        this.FindControl<Button>("OkButton")?.Focus();
+    }
+
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
 }

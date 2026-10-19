@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
+using DiskSpaceTracker.Json;
 
 namespace DiskSpaceTracker.Models.Presets;
 
@@ -10,7 +13,9 @@ namespace DiskSpaceTracker.Models.Presets;
 /// </summary>
 public sealed class PresetData
 {
-    public Dictionary<string, PresetEntry> Items { get; set => field = value ?? new(); } = new();
+    /// <summary>The presets by name. Names ignore case, as the menu lists them: "Backup" and "backup"
+    /// are one preset (of two in a hand-edited file, the later one is kept).</summary>
+    public Dictionary<string, PresetEntry> Items { get; set => field = IgnoringCase(value); } = IgnoringCase<PresetEntry>(null);
 
     /// <summary>
     /// Drop the entries a hand-edited file left null (<c>"name": null</c>). Every other null becomes
@@ -27,13 +32,27 @@ public sealed class PresetData
         }
         return this;
     }
+
+    /// <summary>A copy of <paramref name="source"/> whose keys ignore case (the later of two keys that
+    /// differ only by case wins), or an empty one.</summary>
+    internal static Dictionary<string, T> IgnoringCase<T>(Dictionary<string, T>? source)
+    {
+        var result = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+        if (source is null) return result;
+        foreach (var (key, value) in source)
+        {
+            result.Remove(key);
+            result[key] = value;
+        }
+        return result;
+    }
 }
 
 /// <summary>One preset entry: master toggles plus per-tab settings.</summary>
 public sealed class PresetEntry
 {
     public PresetTriggerToggles Toggles { get; set => field = value ?? new(); } = new();
-    public Dictionary<string, PresetTabData> Tabs { get; set => field = value ?? new(); } = new();
+    public Dictionary<string, PresetTabData> Tabs { get; set => field = PresetData.IgnoringCase(value); } = PresetData.IgnoringCase<PresetTabData>(null);
 }
 
 /// <summary>State of the four "Auto-Trigger" master switches at save time.</summary>
@@ -119,5 +138,6 @@ public sealed class PresetTextFile
     public string Path { get; set => field = value ?? string.Empty; } = string.Empty;
     public string Content { get; set => field = value ?? string.Empty; } = string.Empty;
     public string LineNumber { get; set => field = value ?? string.Empty; } = string.Empty;
+    [JsonConverter(typeof(ComparisonOperatorJsonConverter))]
     public ComparisonOperator Comparison { get; set; } = ComparisonOperator.Equal;
 }

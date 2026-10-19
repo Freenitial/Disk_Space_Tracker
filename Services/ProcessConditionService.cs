@@ -21,16 +21,15 @@ public sealed class ProcessConditionService : IProcessConditionService
         var trimmed = name.Trim().Trim('"', '\'');
         if (trimmed.Length == 0) return !shouldExist;
 
-        // Path → leaf base name. ProcessName never includes .exe.
+        // Path → its file name. ProcessName drops ".exe" and keeps any other extension ("tree.com",
+        // "My.Tool"), so only ".exe" is removed.
         if (trimmed.IndexOfAny(['\\', '/']) >= 0 || (trimmed.Length >= 2 && trimmed[1] == ':'))
         {
-            try { trimmed = Path.GetFileNameWithoutExtension(trimmed); }
+            try { trimmed = Path.GetFileName(trimmed); }
             catch { /* keep raw */ }
         }
-        else if (trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-        {
+        if (trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             trimmed = trimmed[..^4];
-        }
 
         if (string.IsNullOrWhiteSpace(trimmed)) return !shouldExist;
 
@@ -50,19 +49,27 @@ public sealed class ProcessConditionService : IProcessConditionService
         else if (PathNormalizer.HasWildcard(trimmed))
         {
             exists = false;
-            foreach (var p in Process.GetProcesses())
+            var processes = Process.GetProcesses();
+            try
             {
-                try
+                foreach (var p in processes)
                 {
-                    if (WildcardMatcher.IsMatch(p.ProcessName, trimmed))
+                    try
                     {
-                        exists = true;
-                        break;
+                        if (WildcardMatcher.IsMatch(p.ProcessName, trimmed))
+                        {
+                            exists = true;
+                            break;
+                        }
                     }
+                    catch (InvalidOperationException) { /* process exited / inaccessible: skip */ }
+                    catch (System.ComponentModel.Win32Exception) { /* protected process: access denied, skip */ }
                 }
-                catch (InvalidOperationException) { /* process exited / inaccessible: skip */ }
-                catch (System.ComponentModel.Win32Exception) { /* protected process: access denied, skip */ }
-                finally { p.Dispose(); }
+            }
+            finally
+            {
+                // Every one of them, the ones after a match too.
+                foreach (var p in processes) p.Dispose();
             }
         }
         else

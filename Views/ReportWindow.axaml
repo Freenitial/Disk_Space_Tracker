@@ -7,20 +7,26 @@
         Title="Disk Space Report"
         Width="780" Height="560"
         MinWidth="500" MinHeight="380"
+        Icon="avares://Disk_Space_Tracker/Assets/logo_48.png"
+        Background="{DynamicResource DstBg}"
+        ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
 
     <DockPanel LastChildFill="True">
-        <Border DockPanel.Dock="Bottom" Padding="10">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button Content="Copy to Clipboard" Command="{Binding CopyCommand}" />
-                <Button Content="Close" Click="OnClose" />
+        <Border DockPanel.Dock="Bottom" Padding="10,0,10,10">
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Classes="dialog" Content="Copy to Clipboard" Command="{Binding CopyCommand}" />
+                <Button Classes="dialog" Content="Close" Click="OnClose" IsCancel="True" />
             </StackPanel>
         </Border>
-        <TextBox Text="{Binding Content}"
+        <TextBox x:Name="ReportText"
+                 Text="{Binding Content}"
                  IsReadOnly="True"
                  AcceptsReturn="True"
                  TextWrapping="NoWrap"
                  FontFamily="Consolas"
+                 VerticalContentAlignment="Top"
+                 Padding="8,6"
                  Margin="10" />
     </DockPanel>
 </Window>

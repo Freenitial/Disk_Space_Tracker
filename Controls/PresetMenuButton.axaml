@@ -7,68 +7,99 @@
              x:DataType="vm:PresetSelectorViewModel">
 
     <Button x:Name="RootButton"
-            Padding="8,4"
-            HorizontalAlignment="Stretch"
-            HorizontalContentAlignment="Stretch">
-        <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0"
-                       Text="Presets"
-                       VerticalAlignment="Center" />
-            <TextBlock Grid.Column="1"
-                       Text="▾"
-                       Margin="6,0,0,0"
-                       VerticalAlignment="Center" />
-        </Grid>
+            Classes="ghost"
+            AutomationProperties.Name="Presets"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Stretch"
+            VerticalContentAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+            <!-- The flyout's content is a logical child of this button: a "Button.ghost TextBlock"
+                 style would reach the menu too, so the caption follows the button here. -->
+            <TextBlock Text="Presets"
+                       VerticalAlignment="Center"
+                       Foreground="{Binding $parent[Button].Foreground}" />
+            <Path Width="7" Height="4"
+                  VerticalAlignment="Center"
+                  Fill="{Binding $parent[Button].Foreground}"
+                  Data="M 0,0 L 7,0 L 3.5,4 Z" />
+        </StackPanel>
 
         <Button.Flyout>
-            <Flyout Placement="Bottom" ShowMode="TransientWithDismissOnPointerMoveAway">
-                <StackPanel MinWidth="220" Spacing="4">
-                    <Button Command="{Binding SaveAsCommand}"
-                            HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left"
-                            Padding="8,4"
-                            Background="Transparent">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="+" FontWeight="Bold" />
-                            <TextBlock Text="Save current..." />
+            <!-- Standard show mode: the menu stays open while the pointer moves to the name editor. -->
+            <Flyout Placement="BottomEdgeAlignedRight"
+                    ShowMode="Standard"
+                    FlyoutPresenterClasses="dstMenu"
+                    Opening="OnFlyoutOpening"
+                    Closed="OnFlyoutClosed">
+                <StackPanel Width="220" Spacing="1">
+                    <!-- "Save current…": the button, or in its place the name editor. -->
+                    <Button Classes="menuItem"
+                            Command="{Binding BeginSaveCommand}"
+                            Click="OnBeginSaveClick"
+                            AutomationProperties.Name="Save current…"
+                            IsVisible="{Binding !IsNaming}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Classes="accent" Text="+" FontWeight="Bold" />
+                            <TextBlock Text="Save current…" />
                         </StackPanel>
                     </Button>
+                    <Grid ColumnDefinitions="*,Auto"
+                          Margin="2"
+                          IsVisible="{Binding IsNaming}">
+                        <TextBox x:Name="NameBox"
+                                 Classes="menuName"
+                                 Height="24"
+                                 PlaceholderText="Preset name"
+                                 Text="{Binding NewName, Mode=TwoWay}"
+                                 KeyDown="OnNameKeyDown" />
+                        <Button Grid.Column="1"
+                                Classes="menuAction"
+                                Classes.overwrite="{Binding NameExists}"
+                                Margin="4,0,0,0"
+                                Height="24"
+                                Command="{Binding ConfirmSaveCommand}">
+                            <TextBlock Classes.onWarn="{Binding NameExists}" Text="{Binding SaveLabel}" />
+                        </Button>
+                    </Grid>
 
-                    <Separator />
+                    <Border Height="1" Margin="4,3" Background="{DynamicResource DstSurfaceBorder}" />
 
-                    <ItemsControl ItemsSource="{Binding PresetNames}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="x:String">
-                                <Grid Classes="presetRow"
-                                      Background="Transparent"
-                                      ColumnDefinitions="*,Auto">
-                                    <Button Grid.Column="0"
-                                            Content="{Binding}"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Left"
-                                            Padding="8,4"
-                                            Background="Transparent"
-                                            Tag="{Binding}"
-                                            Click="OnApplyClick" />
-                                    <Button Grid.Column="1"
-                                            Classes="deleteGlyph"
-                                            Width="22"
-                                            Padding="0"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Tag="{Binding}"
-                                            Click="OnDeleteClick">
-                                        <TextBlock Text="✕" />
-                                    </Button>
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <!-- A long list scrolls instead of running off the screen. -->
+                    <ScrollViewer MaxHeight="312" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding PresetNames}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Grid Classes="presetRow"
+                                          Background="Transparent"
+                                          ColumnDefinitions="*,Auto"
+                                          PointerExited="OnRowPointerExited">
+                                        <Button Grid.Column="0"
+                                                Grid.ColumnSpan="2"
+                                                Classes="menuItem"
+                                                Tag="{Binding}"
+                                                Click="OnApplyClick">
+                                            <TextBlock Text="{Binding}"
+                                                       Margin="0,0,24,0"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding}" />
+                                        </Button>
+                                        <!-- First click arms it ("Delete"), the second deletes. -->
+                                        <Button Grid.Column="1"
+                                                Classes="deleteGlyph"
+                                                Margin="0,0,3,0"
+                                                Tag="{Binding}"
+                                                Click="OnDeleteClick"
+                                                Content="✕" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
 
-                    <TextBlock Text="(no presets yet)"
-                               Opacity="0.6"
+                    <TextBlock Classes="muted"
+                               Text="No presets yet"
                                IsVisible="{Binding #Root.((vm:PresetSelectorViewModel)DataContext).PresetNames.Count, Converter={StaticResource IsZeroConverter}}"
-                               Margin="8,4" />
+                               Margin="10,4,10,6" />
                 </StackPanel>
             </Flyout>
         </Button.Flyout>

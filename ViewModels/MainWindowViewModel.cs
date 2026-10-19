@@ -124,10 +124,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public partial bool IncludeUnitOnCopy { get; set; }
 
     [ObservableProperty]
-    public partial string ReadSpeedText { get; set; } = "R: 0 MBs";
+    public partial string ReadSpeedText { get; set; } = "R: 0 MB/s";
 
     [ObservableProperty]
-    public partial string WriteSpeedText { get; set; } = "W: 0 MBs";
+    public partial string WriteSpeedText { get; set; } = "W: 0 MB/s";
 
     [ObservableProperty]
     public partial string ElapsedText { get; set; } = "00:00:00";
@@ -232,7 +232,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task ShowReportAsync() => await _dialogs.ShowReportAsync(BuildReport());
 
-    [RelayCommand]
+    // Concurrent: the nine Copy buttons share this command, and none is disabled while one copies.
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task CopyValueAsync(string parameter)
     {
         // parameter is "metric:unit" (e.g. "Diff:Bytes", "Added:GB", "Deleted:MB")
@@ -284,6 +285,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         Elapsed = TimeSpan.Zero;
         _lastTick = Stopwatch.GetTimestamp();
+        _timer.Interval = TimeSpan.FromMilliseconds(NextTickMs());
         _timer.Start();
 
         StartButtonText = "Pause";
@@ -311,6 +313,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         if (RunStateValue != RunState.Paused) return;
         _lastTick = Stopwatch.GetTimestamp();
+        // The first speed after a pause would otherwise be an average over the whole pause.
+        _disk.Restart();
+        _timer.Interval = TimeSpan.FromMilliseconds(NextTickMs());
         _timer.Start();
         StartButtonText = "Pause";
         RunStateValue = RunState.Started;
@@ -338,8 +343,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         CurrentDiffText = string.Empty;
         AddedDiffText = string.Empty;
         DeletedDiffText = string.Empty;
-        ReadSpeedText = "R: 0 MBs";
-        WriteSpeedText = "W: 0 MBs";
+        ReadSpeedText = "R: 0 MB/s";
+        WriteSpeedText = "W: 0 MB/s";
 
         _peakAddedMb = 0;
         _peakDeletedMb = 0;
@@ -365,7 +370,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         AddElapsed();
         UpdateDisplay();
+        // A timer re-armed after each tick drifts by the tick's own latency, and the displayed time
+        // (whole seconds) would then skip one now and then: each tick aims just past the next second.
+        _timer.Interval = TimeSpan.FromMilliseconds(NextTickMs());
     }
+
+    /// <summary>Milliseconds until just past the next whole second of the elapsed time.</summary>
+    private double NextTickMs() => 1000d - Elapsed.TotalMilliseconds % 1000d + 15d;
 
     /// <summary>Add the time since the last update to the elapsed time (late ticks lose nothing).</summary>
     private void AddElapsed()
@@ -392,8 +403,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         RefreshAddedDeleted();
 
         var sample = _disk.Sample();
-        ReadSpeedText = $"R: {Math.Round(sample.ReadBytesPerSec / (1024d * 1024d))} MBs";
-        WriteSpeedText = $"W: {Math.Round(sample.WriteBytesPerSec / (1024d * 1024d))} MBs";
+        ReadSpeedText = $"R: {Math.Round(sample.ReadBytesPerSec / (1024d * 1024d)).ToString(CultureInfo.InvariantCulture)} MB/s";
+        WriteSpeedText = $"W: {Math.Round(sample.WriteBytesPerSec / (1024d * 1024d)).ToString(CultureInfo.InvariantCulture)} MB/s";
     }
 
     /// <summary>Take a snapshot of the current values for inclusion in a "Run" log entry.</summary>
@@ -416,7 +427,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public string BuildReport()
     {
         var sb = new StringBuilder();
-        var hasRun = false;
+        // True when the text so far ends with a blank line (or is empty): the final block then needs
+        // no separator of its own.
+        var separated = true;
 
         // Walk the log entries in chronological order (the collection is newest-first).
         for (int i = Logs.Entries.Count - 1; i >= 0; i--)
@@ -424,16 +437,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             var entry = Logs.Entries[i];
             sb.Append('[').Append(entry.TimeText).Append("] ")
               .Append(entry.Mode).Append(" - ").AppendLine(entry.Message);
+            separated = false;
             if (entry.Mode == "Run" && entry.Snapshot is not null)
             {
-                hasRun = true;
                 sb.AppendLine(BuildSimpleReport(entry.Snapshot, entry.Timestamp));
                 sb.AppendLine();
+                separated = true;
             }
         }
 
         // Always finish with a "live" snapshot block so the report includes current values.
-        if (hasRun) sb.AppendLine();
+        if (!separated) sb.AppendLine();
         sb.AppendLine(BuildSimpleReport(Snapshot(), DateTimeOffset.Now));
         return sb.ToString();
     }

@@ -29,15 +29,19 @@ public sealed partial class UnitConverterViewModel : ViewModelBase
 
     public void SetActive(bool isLeft) => _activeIsLeft = isLeft;
 
+    // A box whose text changes (typed, or pasted from its context menu, which does not focus it) is
+    // the active one: the other box follows it.
     partial void OnLeftChanged(string value)
     {
-        if (_suppress || !_activeIsLeft) return;
+        if (_suppress) return;
+        _activeIsLeft = true;
         Recompute(fromLeft: true);
     }
 
     partial void OnRightChanged(string value)
     {
-        if (_suppress || _activeIsLeft) return;
+        if (_suppress) return;
+        _activeIsLeft = false;
         Recompute(fromLeft: false);
     }
 

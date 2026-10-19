@@ -67,6 +67,8 @@ public sealed class PdhDiskPerformanceService : IDiskPerformanceService
         return new DiskThroughputSample(read, write);
     }
 
+    public void Restart() => _firstSampleDone = false;
+
     public void Dispose()
     {
         if (_disposed) return;

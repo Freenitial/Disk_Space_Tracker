@@ -1,6 +1,8 @@
 # Build output
 [Bb]in/
 [Oo]bj/
+publish/
+TestResults/
 
 # Visual Studio / Rider / VS Code
 .vs/
@@ -22,6 +24,7 @@ _ReSharper*/
 # OS
 Thumbs.db
 ehthumbs.db
+Desktop.ini
 .DS_Store
 
 # build.cmd output (signed by sign.cmd)

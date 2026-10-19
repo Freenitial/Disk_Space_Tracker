@@ -155,7 +155,7 @@ public sealed class RegistryConditionService : IRegistryConditionService
                         }
                         else
                         {
-                            foreach (var name in key.GetValueNames())
+                            foreach (var name in ValueNames(key))
                             {
                                 if (WildcardMatcher.IsMatch(name, valueName)
                                     && key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not null)
@@ -194,7 +194,7 @@ public sealed class RegistryConditionService : IRegistryConditionService
                         }
                         else
                         {
-                            foreach (var name in key.GetValueNames())
+                            foreach (var name in ValueNames(key))
                             {
                                 if (!WildcardMatcher.IsMatch(name, valueName)) continue;
                                 var raw = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
@@ -271,8 +271,30 @@ public sealed class RegistryConditionService : IRegistryConditionService
         }
     }
 
+    /// <summary>
+    /// Open a key found by a wildcard walk, or null when it cannot be read: a key the user may not open
+    /// (HKLM\SECURITY, HKU\S-1-5-19…) is skipped like a missing one, so the search goes on with the
+    /// other matches instead of failing as a whole.
+    /// </summary>
     private static RegistryKey? OpenRelative(RegistryKey baseKey, string rel)
-        => string.IsNullOrEmpty(rel) ? baseKey : baseKey.OpenSubKey(rel);
+    {
+        if (string.IsNullOrEmpty(rel)) return baseKey;
+        try { return baseKey.OpenSubKey(rel); }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The value names of <paramref name="key"/>, or none when they cannot be listed.</summary>
+    private static string[] ValueNames(RegistryKey key)
+    {
+        try { return key.GetValueNames(); }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException)
+        {
+            return Array.Empty<string>();
+        }
+    }
 
     /// <summary>
     /// Lazily yield the relative paths that match a wildcarded segment list. Only opens the

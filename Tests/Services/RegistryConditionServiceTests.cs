@@ -70,4 +70,14 @@ public class RegistryConditionServiceTests
     public void DwordData_ComparesAsDecimal() =>
         _sut.Test(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentMajorVersionNumber", "10", shouldExist: true)
             .Should().BeTrue();
+
+    // A wildcard level holding keys the user may not open (HKLM\SECURITY, HKLM\BCD00000000, HKU\S-1-5-19)
+    // skips them: the other matches are still found, instead of the whole search failing.
+    [Fact]
+    public void WildcardOverAccessDeniedSubkeys_FindsTheReadableMatches()
+    {
+        _sut.Test(@"HKLM\*\Microsoft", null, null, shouldExist: true).Should().BeTrue();
+        _sut.Test(@"HKU\*\Software", null, null, shouldExist: true).Should().BeTrue();
+        _sut.Test(@"HKLM\*\Microsoft", null, null, shouldExist: false).Should().BeFalse();
+    }
 }

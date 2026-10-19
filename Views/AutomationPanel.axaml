@@ -21,18 +21,17 @@
                    FontFamily="Arial" FontSize="13" FontWeight="Bold" />
 
         <!-- The 4 trigger switches: Start, Pause, Resume, Reset -->
-        <ctl:TriggerSwitch Canvas.Left="120" Canvas.Top="11" Width="65" Height="20"
-                           Caption="Start"
-                           IsChecked="{Binding StartTab.IsActive, Mode=TwoWay}" />
-        <ctl:TriggerSwitch Canvas.Left="195" Canvas.Top="11" Width="70" Height="20"
-                           Caption="Pause"
-                           IsChecked="{Binding PauseTab.IsActive, Mode=TwoWay}" />
-        <ctl:TriggerSwitch Canvas.Left="279" Canvas.Top="11" Width="78" Height="20"
-                           Caption="Resume"
-                           IsChecked="{Binding ResumeTab.IsActive, Mode=TwoWay}" />
-        <ctl:TriggerSwitch Canvas.Left="374" Canvas.Top="11" Width="70" Height="20"
-                           Caption="Reset"
-                           IsChecked="{Binding ResetTab.IsActive, Mode=TwoWay}" />
+        <StackPanel Canvas.Left="118" Canvas.Top="11" Height="20"
+                    Orientation="Horizontal" Spacing="20">
+            <ctl:TriggerSwitch Caption="Start"
+                               IsChecked="{Binding StartTab.IsActive, Mode=TwoWay}" />
+            <ctl:TriggerSwitch Caption="Pause"
+                               IsChecked="{Binding PauseTab.IsActive, Mode=TwoWay}" />
+            <ctl:TriggerSwitch Caption="Resume"
+                               IsChecked="{Binding ResumeTab.IsActive, Mode=TwoWay}" />
+            <ctl:TriggerSwitch Caption="Reset"
+                               IsChecked="{Binding ResetTab.IsActive, Mode=TwoWay}" />
+        </StackPanel>
 
         <!-- 'Logs' toggle button -->
         <Button Canvas.Left="464" Canvas.Top="11" Width="58" Height="20"
@@ -59,7 +58,7 @@
 
         <!-- 'Presets' dropdown overlays the right side of the tab strip; declared after the
              TabControl so it paints on top. Rendered via DataTemplate -> PresetMenuButton. -->
-        <ContentControl Canvas.Left="425" Canvas.Top="40" Width="100" Height="20"
+        <ContentControl Canvas.Left="405" Canvas.Top="39" Width="120" Height="21"
                         Content="{Binding Presets}" />
     </Canvas>
 </UserControl>

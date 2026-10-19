@@ -21,15 +21,17 @@ public static class WildcardMatcher
 
         while (ti < text.Length)
         {
-            if (pi < pattern.Length && (pattern[pi] == '?' || EqualsIgnoreCase(pattern[pi], text[ti])))
-            {
-                ti++; pi++;
-            }
-            else if (pi < pattern.Length && pattern[pi] == '*')
+            // '*' first: a '*' in the text (a registry value's data) must not consume the pattern's
+            // wildcard as a literal character.
+            if (pi < pattern.Length && pattern[pi] == '*')
             {
                 starIdx = pi;
                 matchIdx = ti;
                 pi++;
+            }
+            else if (pi < pattern.Length && (pattern[pi] == '?' || EqualsIgnoreCase(pattern[pi], text[ti])))
+            {
+                ti++; pi++;
             }
             else if (starIdx != -1)
             {

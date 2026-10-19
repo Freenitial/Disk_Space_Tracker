@@ -19,4 +19,10 @@ public interface IDiskPerformanceService : IDisposable
 
     /// <summary>Take an instantaneous sample. Returns zeros on the very first call (warm-up).</summary>
     DiskThroughputSample Sample();
+
+    /// <summary>
+    /// Start the measure afresh after a pause: the next <see cref="Sample"/> is a warm-up again, so the
+    /// first rate shown is not an average over the whole pause.
+    /// </summary>
+    void Restart();
 }

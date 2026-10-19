@@ -115,8 +115,11 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         foreach (var runtime in _runtime.Values)
         {
             if (runtime.ExecuteProcess is not null && _launcher.IsRunning(runtime.ExecuteProcess)) continue;
+            // A tick under way read the old Execute result: it must not fire on it.
+            if (runtime.ExecuteFinished) runtime.Generation++;
             runtime.ExecuteProcess?.Dispose();
             runtime.ExecuteProcess = null;
+            runtime.ExecuteCommand = null;
             runtime.ExecuteFinished = false;
             runtime.ExecuteFailedFor = null;
         }
@@ -135,9 +138,19 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         runtime.EligibleLastTick = false;
         runtime.WaitStart = null;
         runtime.WaitTargetSeconds = null;
+        runtime.WaitMetLastTick = false;
         // A command that ended while the trigger was disarmed was never seen ending: it runs again.
         if (runtime.ExecuteProcess is not null && !_launcher.IsRunning(runtime.ExecuteProcess))
         {
+            runtime.ExecuteProcess.Dispose();
+            runtime.ExecuteProcess = null;
+        }
+        // A command still running whose line was changed meanwhile (by hand or by a preset) is no
+        // longer the one asked for: it is left running, no longer waited for, and the new line runs.
+        if (runtime.ExecuteProcess is not null && _main is not null
+            && !string.Equals(runtime.ExecuteCommand, _main.Automation.TabFor(kind).Conditions.Execute.Path, StringComparison.Ordinal))
+        {
+            _log.Log("Engine", $"Execute no longer waited for: {runtime.ExecuteCommand} (the command changed)");
             runtime.ExecuteProcess.Dispose();
             runtime.ExecuteProcess = null;
         }
@@ -163,6 +176,7 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
             runtime.EligibleLastTick = false;
             runtime.WaitStart = null;
             runtime.WaitTargetSeconds = null;
+            runtime.WaitMetLastTick = false;
             if (_main is not null) _main.Automation.TabFor(kind).Conditions.WaitTime.Countdown = string.Empty;
         }
     }
@@ -175,6 +189,7 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         {
             runtime.ExecuteProcess?.Dispose();
             runtime.ExecuteProcess = null;
+            runtime.ExecuteCommand = null;
             runtime.ExecuteFinished = false;
             runtime.ExecuteFailedFor = null;
         }
@@ -189,6 +204,12 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
 
     private async void OnTick(object? sender, EventArgs e) => await TickAsync();
 
+    /// <summary>When the tick under way started: the waits are read at the start of each tick.</summary>
+    private long _tickStarted;
+
+    /// <summary>How long the last tick took (Stopwatch ticks): what a tick normally takes.</summary>
+    private long _lastTickDuration;
+
     /// <summary>One automation tick (the timer's handler; the tests call it directly). It never
     /// throws: a failure is logged.</summary>
     internal async Task TickAsync()
@@ -197,6 +218,7 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         // timer fires again, skip this tick rather than overlapping evaluations.
         if (_main is null || _tickBusy) return;
         _tickBusy = true;
+        _tickStarted = Stopwatch.GetTimestamp();
 
         try
         {
@@ -254,8 +276,31 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
                             te.Add(condition, EvaluateWaitTime(wt, runtime));
                             break;
                         case ExecuteConditionViewModel ex:
-                            te.Add(condition, EvaluateExecute(ex, runtime));
+                        {
+                            // A launch looks the file up and starts it (a network path, a UAC prompt):
+                            // it runs with the probes, off the UI thread; its result is applied below.
+                            if (EvaluateExecute(ex, runtime) is { } known)
+                            {
+                                te.Add(condition, known);
+                                break;
+                            }
+                            var launch = new PendingLaunch(ex.Path);
+                            te.AddLaunch(condition, probes.Count, launch);
+                            probes.Add(() =>
+                            {
+                                try
+                                {
+                                    launch.Process = _launcher.Launch(launch.Command, out var error);
+                                    launch.Error = error;
+                                }
+                                catch (Exception e)
+                                {
+                                    launch.Error = e.Message;
+                                }
+                                return false;
+                            });
                             break;
+                        }
                         case FileExistConditionViewModel fe:
                         {
                             var path = fe.Path; var shouldExist = fe.ShouldExist;
@@ -315,6 +360,14 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
             // (2c) Apply per-condition results, combine, and fire (UI thread).
             foreach (var te in evals)
             {
+                // A command launched during the await is recorded whatever happened meanwhile, so it
+                // is waited for rather than launched a second time; unless the trigger was disarmed
+                // meanwhile and its line changed: the launch is then no longer the one asked for.
+                var stale = te.Runtime.Generation != te.Generation;
+                foreach (var ce in te.Conditions)
+                    if (ce.Launch is not null)
+                        ce.LaunchResult = Launched(ce.Launch, te.Runtime, stale ? te.Tab.Conditions.Execute.Path : ce.Launch.Command);
+
                 // A UI handler (trigger toggle, Start/Pause/Reset click) or an earlier firing can run
                 // during the await above: don't apply results or fire for a trigger that was
                 // disarmed or armed again, or whose state gate closed, in the meantime (even if it
@@ -323,16 +376,24 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
                     || !te.Tab.IsActive || !te.Tab.Kind.IsEligible(_main.RunStateValue)) continue;
 
                 var results = new bool[te.Conditions.Count];
+                var waitMet = false;
                 for (int i = 0; i < te.Conditions.Count; i++)
                 {
                     var ce = te.Conditions[i];
-                    var result = ce.ProbeIndex >= 0 ? probeResults[ce.ProbeIndex] : ce.Immediate;
+                    var result = ce.Launch is not null ? ce.LaunchResult
+                        : ce.ProbeIndex >= 0 ? probeResults[ce.ProbeIndex] : ce.Immediate;
                     ce.Condition.IsSatisfied = result;
                     results[i] = result;
+                    if (ce.Condition is WaitTimeConditionViewModel) waitMet = result;
                 }
 
+                // The end of a wait is a change of its own: with Any (or), another condition that
+                // stays true holds the latch, and without this the trigger would never fire again
+                // once its wait (started over by Loop) is over.
+                var waitEnded = waitMet && !te.Runtime.WaitMetLastTick;
+                te.Runtime.WaitMetLastTick = waitMet;
                 var met = ConditionEvaluation.Combine(te.Tab.AllConditions, results);
-                if (met && !te.Prev)
+                if (met && (!te.Prev || waitEnded))
                     Fire(te.Tab, te.Runtime);
 
                 // Latch: when looping without a WaitTime gate, never latch (re-fire while conditions
@@ -355,6 +416,7 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         }
         finally
         {
+            _lastTickDuration = Stopwatch.GetTimestamp() - _tickStarted;
             _tickBusy = false;
         }
     }
@@ -364,7 +426,8 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         var ts = HmsParser.Parse(tab.Conditions.WaitTime.Time);
         if (ts is null)
         {
-            tab.Conditions.WaitTime.Countdown = string.Empty;
+            // A duration that cannot be read says so where the countdown would be (the condition is false).
+            tab.Conditions.WaitTime.Countdown = string.IsNullOrWhiteSpace(tab.Conditions.WaitTime.Time) ? string.Empty : "invalid";
             runtime.WaitStart = null;
             runtime.WaitTargetSeconds = null;
             return;
@@ -377,7 +440,8 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         var elapsed = Stopwatch.GetElapsedTime(runtime.WaitStart.Value);
         var elapsedSeconds = (long)Math.Max(0, Math.Floor(elapsed.TotalSeconds));
         var remain = Math.Max(0, (runtime.WaitTargetSeconds ?? 0) - elapsedSeconds);
-        tab.Conditions.WaitTime.Countdown = remain > 0 ? FormatHms(remain) : string.Empty;
+        // 00:00:00 once the wait is over: the trigger then waits for its other conditions.
+        tab.Conditions.WaitTime.Countdown = FormatHms(remain);
     }
 
     private static string FormatHms(long sec)
@@ -407,7 +471,8 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         return elapsedSeconds >= (runtime.WaitTargetSeconds ?? 0);
     }
 
-    private bool EvaluateExecute(ExecuteConditionViewModel ex, TriggerRuntime runtime)
+    /// <summary>The Execute condition's result, or null when its command is to be launched now.</summary>
+    private bool? EvaluateExecute(ExecuteConditionViewModel ex, TriggerRuntime runtime)
     {
         if (runtime.ExecuteFinished) return true;
 
@@ -418,7 +483,7 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
                 runtime.ExecuteProcess.Dispose();
                 runtime.ExecuteProcess = null;
                 runtime.ExecuteFinished = true;
-                _log.Log("Action", $"Execute finished: {ex.Path}");
+                _log.Log("Action", $"Execute finished: {runtime.ExecuteCommand ?? ex.Path}");
                 return true;
             }
             return false;
@@ -432,27 +497,48 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         // at every tick.
         if (runtime.ExecuteFailedFor is not null && runtime.ExecuteFailedFor == ex.Path) return false;
 
-        var proc = _launcher.Launch(ex.Path, out var error);
-        if (proc is not null)
+        // To be launched (off the UI thread, with the probes): see Launched.
+        return null;
+    }
+
+    /// <summary>Record what a launch made of the command (UI thread) and give the condition's result.</summary>
+    private bool Launched(PendingLaunch launch, TriggerRuntime runtime, string current)
+    {
+        if (!string.Equals(launch.Command, current, StringComparison.Ordinal))
         {
-            runtime.ExecuteFailedFor = null;
-            runtime.ExecuteProcess = proc;
-            _log.Log("Action", $"Execute launched: {ex.Path}, waiting for exit");
+            if (launch.Process is { } started)
+            {
+                _log.Log("Engine", $"Execute no longer waited for: {launch.Command} (the command changed)");
+                started.Dispose();
+            }
             return false;
         }
 
-        if (error is null)
+
+        // The command started whatever happened during the await: it is recorded, so a trigger armed
+        // again meanwhile waits for it instead of launching it a second time.
+        if (launch.Process is { } proc)
+        {
+            runtime.ExecuteProcess?.Dispose();
+            runtime.ExecuteFailedFor = null;
+            runtime.ExecuteProcess = proc;
+            runtime.ExecuteCommand = launch.Command;
+            _log.Log("Action", $"Execute launched: {launch.Command}, waiting for exit");
+            return false;
+        }
+
+        if (launch.Error is null)
         {
             // The shell handed the file to a program already running (a document, a folder, a URL):
             // there is no process of ours to wait for.
             runtime.ExecuteFailedFor = null;
             runtime.ExecuteFinished = true;
-            _log.Log("Action", $"Execute opened: {ex.Path} (no process to wait for)");
+            _log.Log("Action", $"Execute opened: {launch.Command} (no process to wait for)");
             return true;
         }
 
-        runtime.ExecuteFailedFor = ex.Path;
-        _log.Log("Error", $"Execute launch failed: {ex.Path}: {error}");
+        runtime.ExecuteFailedFor = launch.Command;
+        _log.Log("Error", $"Execute launch failed: {launch.Command}: {launch.Error}");
         return false;
     }
 
@@ -509,11 +595,16 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         {
             if (tab.Conditions.WaitTime.IsEnabled)
             {
-                // Re-arm the wait from scratch: null BOTH fields so the next tick re-initializes
-                // WaitStart and WaitTargetSeconds together. Nulling only the target while keeping
-                // WaitStart would make the countdown read 0 and the wait fire immediately on loop.
-                runtime.WaitStart = null;
+                // The wait starts over with this tick, not the next one: a cycle lasts the wait. From
+                // the tick's start, as the waits are read there (the probes before the firing take a
+                // moment, which would make each cycle a tick longer); from now after a tick much slower
+                // than usual (a launch waiting for a UAC prompt), whose start would eat into the next
+                // wait. Its target is read again at every tick. Its next end is a change of its own,
+                // even for a wait of zero (which then loops like no wait at all).
+                var now = Stopwatch.GetTimestamp();
+                runtime.WaitStart = now - _tickStarted < _lastTickDuration + Stopwatch.Frequency ? _tickStarted : now;
                 runtime.WaitTargetSeconds = null;
+                runtime.WaitMetLastTick = false;
                 tab.Conditions.WaitTime.IsSatisfied = false;
             }
             runtime.SatisfiedLastTick = false;
@@ -534,7 +625,11 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         /// <summary>Stopwatch timestamp of the countdown's start (monotonic: a clock change does not shift it).</summary>
         public long? WaitStart;
         public long? WaitTargetSeconds;
+        /// <summary>The Wait time's result at the last check: its end is seen as a change.</summary>
+        public bool WaitMetLastTick;
         public Process? ExecuteProcess;
+        /// <summary>The command line <see cref="ExecuteProcess"/> was launched from.</summary>
+        public string? ExecuteCommand;
         public bool ExecuteFinished;
         /// <summary>The command line that could not start, not launched again while unchanged.</summary>
         public string? ExecuteFailedFor;
@@ -565,6 +660,19 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
 
         public void AddProbe(ConditionViewModelBase condition, int probeIndex)
             => Conditions.Add(new CondEval(condition, false, probeIndex));
+
+        public void AddLaunch(ConditionViewModelBase condition, int probeIndex, PendingLaunch launch)
+            => Conditions.Add(new CondEval(condition, false, probeIndex) { Launch = launch });
+    }
+
+    /// <summary>An Execute command launched off the UI thread, and what the launch gave.</summary>
+    private sealed class PendingLaunch
+    {
+        public readonly string Command;
+        public Process? Process;
+        public string? Error;
+
+        public PendingLaunch(string command) => Command = command;
     }
 
     /// <summary>One condition's result: an immediate value, or an index into the off-thread probe results.</summary>
@@ -573,6 +681,9 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         public readonly ConditionViewModelBase Condition;
         public readonly bool Immediate;
         public readonly int ProbeIndex;
+        /// <summary>For an Execute condition whose command was launched this tick.</summary>
+        public PendingLaunch? Launch;
+        public bool LaunchResult;
 
         public CondEval(ConditionViewModelBase condition, bool immediate, int probeIndex)
         {

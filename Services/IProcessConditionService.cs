@@ -5,8 +5,9 @@ namespace DiskSpaceTracker.Services;
 /// <summary>One row in the process picker dialog.</summary>
 public sealed record ProcessGroup(string Name, int Count)
 {
-    /// <summary>"chrome.exe" or "chrome.exe (x14)" depending on the count.</summary>
-    public string Display => Count > 1 ? $"{Name}.exe (x{Count})" : $"{Name}.exe";
+    /// <summary>"chrome" or "chrome (x14)" depending on the count: the name as Process exist matches it
+    /// (pseudo-processes such as System or Registry have no ".exe" to show).</summary>
+    public string Display => Count > 1 ? $"{Name} (x{Count})" : Name;
 }
 
 /// <summary>Process-existence condition evaluator + listing helper for the picker dialog.</summary>

@@ -83,10 +83,13 @@ public static class UnitFormatter
             .Replace(" ", string.Empty)
             .Replace(" ", string.Empty)
             .Replace(" ", string.Empty);
-        if (!double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+        // "Infinity", "NaN" and numbers past double's range (1e400) parse too: they are no amount.
+        if (!double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v))
             throw new FormatException($"Cannot parse numeric value: '{textValue}'.");
-
-        return FromBytes(ToBytes(v, fromUnit), toUnit);
+        var result = FromBytes(ToBytes(v, fromUnit), toUnit);
+        if (!double.IsFinite(result))
+            throw new FormatException($"Out of range: '{textValue}'.");
+        return result;
     }
 
     private static double ToBytes(double v, string unit) => unit switch

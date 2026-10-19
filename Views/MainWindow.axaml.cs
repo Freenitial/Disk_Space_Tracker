@@ -89,6 +89,23 @@ public partial class MainWindow : Window
         Height = h;
         MinWidth = w;
         MinHeight = h;
+        KeepOnScreen(w, h);
+    }
+
+    /// <summary>
+    /// The window grows down (Auto) and to the right (Logs) from where it stands: move it up or left
+    /// when that would take it past the screen's working area (a small screen, a large scaling), so the
+    /// panel does not end up under the taskbar.
+    /// </summary>
+    private void KeepOnScreen(double width, double height)
+    {
+        if (!IsVisible || Screens.ScreenFromWindow(this) is not { } screen) return;
+        var area = screen.WorkingArea;
+        var w = (int)Math.Ceiling(width * screen.Scaling);
+        var h = (int)Math.Ceiling(height * screen.Scaling);
+        var x = Math.Max(area.X, Math.Min(Position.X, area.Right - w));
+        var y = Math.Max(area.Y, Math.Min(Position.Y, area.Bottom - h));
+        if (x != Position.X || y != Position.Y) Position = new Avalonia.PixelPoint(x, y);
     }
 
     protected override void OnOpened(System.EventArgs e)

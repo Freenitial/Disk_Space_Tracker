@@ -1,12 +1,13 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls.Primitives;
 
 namespace DiskSpaceTracker.Controls;
 
 /// <summary>
-/// Toggle switch with a horizontal line + square glyph. The visual is fully described by the
-/// control template (see <c>Styles/ControlStyles.axaml</c>): a green line + gray square when
-/// checked, a dark red line + gray square when unchecked.
+/// Caption followed by a pill-shaped switch. The visual is fully described by the control template
+/// (see <c>Styles/ControlStyles.axaml</c>): a green track with the knob on the right when checked, a
+/// dark track with the knob on the left when unchecked.
 /// </summary>
 public sealed class TriggerSwitch : ToggleButton
 {
@@ -21,4 +22,12 @@ public sealed class TriggerSwitch : ToggleButton
     }
 
     protected override Type StyleKeyOverride => typeof(TriggerSwitch);
+
+    // The caption is not the content: give it to screen readers and UI automation as the name.
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == CaptionProperty)
+            AutomationProperties.SetName(this, Caption);
+    }
 }
