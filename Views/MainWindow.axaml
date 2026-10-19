@@ -17,7 +17,7 @@
         WindowStartupLocation="CenterScreen">
 
     <!--
-      Layout uses a Grid with fixed row heights (30 + 245 + 1 + 270) and fixed column
+      Layout uses a Grid with fixed row heights (30 + 245 + 1 + 255) and fixed column
       widths (535 + 300). This guarantees:
         * the title bar, the main canvas, and the logs sidebar all start at the same Y
           (y=30, no "stair effect")
@@ -31,7 +31,7 @@
             <RowDefinition Height="30" />     <!-- Title bar -->
             <RowDefinition Height="245" />    <!-- Main canvas (fixed height) -->
             <RowDefinition Height="Auto" />   <!-- Auto separator (1px when AutoOpen, 0 when not) -->
-            <RowDefinition Height="Auto" />   <!-- Auto panel (270 when open, 0 when not) -->
+            <RowDefinition Height="Auto" />   <!-- Auto panel (255 when open, 0 when not) -->
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="535" />  <!-- Main width (fixed) -->
@@ -86,6 +86,11 @@
                            Foreground="{Binding RunStateValue, Converter={StaticResource StatusColorConverter}}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Stretch">
+                <Button Classes="titleBarButton"
+                        Content="?"
+                        Width="30" Height="30"
+                        ToolTip.Tip="Help (F1)"
+                        Click="OnHelpClick" />
                 <Button Classes="titleBarButton"
                         Content="-"
                         Width="30" Height="30"
@@ -156,14 +161,14 @@
             <TextBlock Canvas.Left="10" Canvas.Top="173" Width="70" Height="23"
                        Text="Added diff:" VerticalAlignment="Center" />
             <CheckBox Canvas.Left="80" Canvas.Top="170" Width="50" Height="20"
-                      Content="Max" IsChecked="{Binding IgnoreDeleted}" />
+                      Content="Max" IsChecked="{Binding AddedMax}" />
             <TextBox  Canvas.Left="129" Canvas.Top="170" Width="121" Height="23"
                       Text="{Binding AddedDiffText}" IsReadOnly="True" />
 
             <TextBlock Canvas.Left="10" Canvas.Top="213" Width="70" Height="23"
                        Text="Deleted diff:" VerticalAlignment="Center" />
             <CheckBox Canvas.Left="80" Canvas.Top="210" Width="50" Height="20"
-                      Content="Max" IsChecked="{Binding IgnoreAdded}" />
+                      Content="Max" IsChecked="{Binding DeletedMax}" />
             <TextBox  Canvas.Left="129" Canvas.Top="210" Width="121" Height="23"
                       Text="{Binding DeletedDiffText}" IsReadOnly="True" />
 

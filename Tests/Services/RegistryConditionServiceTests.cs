@@ -46,4 +46,28 @@ public class RegistryConditionServiceTests
     [Fact]
     public void UnknownHive_ReturnsNotFound() =>
         _sut.Test(@"BOGUSHIVE\foo\bar", null, null, shouldExist: true).Should().BeFalse();
+
+    // '/' is part of key names (MIME types), not a separator.
+    [Fact]
+    public void KeyNameWithSlash_IsFound() =>
+        _sut.Test(@"HKCR\MIME\Database\Content Type\text/html", null, null, shouldExist: true).Should().BeTrue();
+
+    // A path written with '/' alone finds no hive that way: it is read with '\'.
+    [Fact]
+    public void KeyWrittenWithSlashesOnly_IsRead()
+    {
+        _sut.Test("HKLM/SOFTWARE/Microsoft", null, null, shouldExist: true).Should().BeTrue();
+        _sut.Test("HKLM/SOFTWARE/__DST_DoesNotExist__zzz", null, null, shouldExist: true).Should().BeFalse();
+    }
+
+    // "(Default)" names the default value whatever its case.
+    [Fact]
+    public void DefaultValueName_IgnoresCase() =>
+        _sut.Test(@"HKCR\.txt", "(default)", null, shouldExist: true).Should().BeTrue();
+
+    // A DWORD compares as its decimal value (CurrentMajorVersionNumber is 10 on Windows 10 and 11).
+    [Fact]
+    public void DwordData_ComparesAsDecimal() =>
+        _sut.Test(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentMajorVersionNumber", "10", shouldExist: true)
+            .Should().BeTrue();
 }

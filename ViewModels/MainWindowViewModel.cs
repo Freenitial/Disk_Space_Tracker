@@ -1,5 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -29,12 +31,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private readonly DispatcherTimer _timer;
     private double _initialFreeMb;
-    private double _maxAddedMb;
-    private double _maxDeletedMb;
-    private double _maxIgnoredDeletedMb;
-    private double _maxIgnoredAddedMb;
+    /// <summary>Peaks of the session, in MB: the most space taken (difference above zero) and the
+    /// most space freed (difference below zero) since Start. They run whatever the Max boxes say,
+    /// so ticking one later shows the real peak.</summary>
+    private double _peakAddedMb;
+    private double _peakDeletedMb;
     private double _currentDiffMb;
-    private DateTimeOffset _lastTickTime;
+    /// <summary>Stopwatch timestamp of the last elapsed-time update (monotonic: a clock change does
+    /// not shift the timer).</summary>
+    private long _lastTick;
 
     /// <summary>
     /// Remembers whether the Logs sidebar was visible the last time the Auto panel was open,
@@ -69,13 +74,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                         ?? Drives.FirstOrDefault();
 
         // IMPORTANT: do NOT use the (interval, priority, handler) ctor — it auto-starts the timer
-        // and the first tick computes Elapsed = Now - default(DateTimeOffset) ≈ 2026 years.
+        // before any session exists.
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += OnTick;
 
-        _initialFreeMb = SelectedDrive is null ? 0d : _driveService.GetFreeSpaceMb(SelectedDrive.DriveLetter);
+        var free = ReadFreeMb();
+        _initialFreeMb = free ?? 0d;
         InitialFreeText = string.Empty;
-        CurrentFreeText = UnitFormatter.FormatFromMb(_initialFreeMb);
+        CurrentFreeText = FreeText(free);
     }
 
     public ObservableCollection<DriveItem> Drives { get; }
@@ -104,11 +110,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     public partial string DeletedDiffText { get; set; } = string.Empty;
 
+    /// <summary>"Max" box of Added diff: on (the default), the field keeps the peak of the session;
+    /// off, it follows the current difference (the space taken right now, 0 when free space grew).</summary>
     [ObservableProperty]
-    public partial bool IgnoreDeleted { get; set; }
+    public partial bool AddedMax { get; set; } = true;
 
+    /// <summary>"Max" box of Deleted diff: on (the default), the field keeps the peak of the session;
+    /// off, it follows the current difference (the space freed right now, 0 when free space shrank).</summary>
     [ObservableProperty]
-    public partial bool IgnoreAdded { get; set; }
+    public partial bool DeletedMax { get; set; } = true;
 
     [ObservableProperty]
     public partial bool IncludeUnitOnCopy { get; set; }
@@ -141,7 +151,28 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _ => "Reset",
     };
 
-    partial void OnRunStateValueChanged(RunState value) => OnPropertyChanged(nameof(StatusText));
+    partial void OnRunStateValueChanged(RunState value)
+    {
+        OnPropertyChanged(nameof(StatusText));
+        _engine.OnRunStateChanged(value);
+    }
+
+    partial void OnAddedMaxChanged(bool value) => RefreshAddedDeleted();
+    partial void OnDeletedMaxChanged(bool value) => RefreshAddedDeleted();
+
+    /// <summary>What the Added diff field shows (and its copy buttons copy), in MB.</summary>
+    private double AddedMb => AddedMax ? _peakAddedMb : Math.Max(_currentDiffMb, 0d);
+
+    /// <summary>What the Deleted diff field shows (and its copy buttons copy), in MB, positive.</summary>
+    private double DeletedMb => DeletedMax ? _peakDeletedMb : Math.Max(-_currentDiffMb, 0d);
+
+    /// <summary>Show the Added / Deleted fields for the current session (empty while reset).</summary>
+    private void RefreshAddedDeleted()
+    {
+        if (RunStateValue == RunState.Reset) return;
+        AddedDiffText = UnitFormatter.FormatFromMb(AddedMb);
+        DeletedDiffText = UnitFormatter.FormatFromMb(DeletedMb);
+    }
 
     partial void OnSelectedDriveChanged(DriveItem? value)
     {
@@ -149,10 +180,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _log.Log("Config", $"Selected drive changed to {value.DriveLetter}");
         if (RunStateValue == RunState.Reset)
         {
-            _initialFreeMb = _driveService.GetFreeSpaceMb(value.DriveLetter);
-            CurrentFreeText = UnitFormatter.FormatFromMb(_initialFreeMb);
+            var free = _driveService.GetFreeSpaceMb(value.DriveLetter);
+            _initialFreeMb = free ?? 0d;
+            CurrentFreeText = FreeText(free);
         }
     }
+
+    /// <summary>Free space of the selected drive in MB; null when it cannot be read.</summary>
+    private double? ReadFreeMb() => SelectedDrive is null ? null : _driveService.GetFreeSpaceMb(SelectedDrive.DriveLetter);
+
+    private static string FreeText(double? mb) => mb is { } value ? UnitFormatter.FormatFromMb(value) : string.Empty;
 
     /// <summary>Primary button: Start / Pause / Resume depending on state.</summary>
     [RelayCommand]
@@ -207,8 +244,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         double mb = metric switch
         {
             "Diff" => _currentDiffMb,
-            "Added" => _maxAddedMb,
-            "Deleted" => Math.Abs(_maxDeletedMb),
+            "Added" => AddedMb,
+            "Deleted" => DeletedMb,
             _ => 0d,
         };
 
@@ -230,23 +267,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     public void StartTracking(bool fromAutomation = false)
     {
-        if (RunStateValue == RunState.Started) return;
+        if (RunStateValue != RunState.Reset) return;
 
         if (SelectedDrive is null) return;
-        _initialFreeMb = _driveService.GetFreeSpaceMb(SelectedDrive.DriveLetter);
-        InitialFreeText = UnitFormatter.FormatFromMb(_initialFreeMb);
+        if (ReadFreeMb() is not { } initial)
+        {
+            _log.Log("Error", $"The free space of {SelectedDrive.DriveLetter} cannot be read");
+            return;
+        }
+        _initialFreeMb = initial;
+        InitialFreeText = UnitFormatter.FormatFromMb(initial);
+        CurrentFreeText = InitialFreeText;
         CurrentDiffText = "0 MB";
 
         _disk.Bind(SelectedDrive.DriveLetter);
 
         Elapsed = TimeSpan.Zero;
-        _lastTickTime = DateTimeOffset.Now;
+        _lastTick = Stopwatch.GetTimestamp();
         _timer.Start();
 
         StartButtonText = "Pause";
         RunStateValue = RunState.Started;
         DriveSelectionEnabled = false;
-        _log.Log(fromAutomation ? "Run" : "Manual", fromAutomation ? "Started tracking" : "Started");
+        _currentDiffMb = 0;
+        RefreshAddedDeleted();
+        LogAction(fromAutomation, "Started tracking", "Started");
     }
 
     /// <summary>Pause an in-progress session.</summary>
@@ -254,25 +299,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         if (RunStateValue != RunState.Started) return;
         _timer.Stop();
+        // The time since the last tick counts too: up to a second per pause otherwise.
+        AddElapsed();
         StartButtonText = "Resume";
         RunStateValue = RunState.Paused;
-        _log.Log(fromAutomation ? "Run" : "Manual", fromAutomation ? "Paused tracking" : "Paused");
+        LogAction(fromAutomation, "Paused tracking", "Paused");
     }
 
     /// <summary>Resume a paused session.</summary>
     public void ResumeTracking(bool fromAutomation = false)
     {
         if (RunStateValue != RunState.Paused) return;
-        _lastTickTime = DateTimeOffset.Now;
+        _lastTick = Stopwatch.GetTimestamp();
         _timer.Start();
         StartButtonText = "Pause";
         RunStateValue = RunState.Started;
-        _log.Log(fromAutomation ? "Run" : "Manual", fromAutomation ? "Resumed tracking" : "Resumed");
+        LogAction(fromAutomation, "Resumed tracking", "Resumed");
     }
 
     /// <summary>Reset all metrics, stop the timer, and re-enable drive selection.</summary>
     public void ResetTracking(bool fromAutomation = false)
     {
+        // The report shows the values the reset clears, the time up to now included.
+        if (fromAutomation && RunStateValue == RunState.Started) AddElapsed();
+        var cleared = fromAutomation ? Snapshot() : null;
         _timer.Stop();
         StartButtonText = "Start";
         RunStateValue = RunState.Reset;
@@ -281,8 +331,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Manual reset purges the engine's transient Execute states.
         if (!fromAutomation) _engine.ResetAllExecuteStates();
 
-        _initialFreeMb = SelectedDrive is null ? 0 : _driveService.GetFreeSpaceMb(SelectedDrive.DriveLetter);
-        CurrentFreeText = UnitFormatter.FormatFromMb(_initialFreeMb);
+        var free = ReadFreeMb();
+        _initialFreeMb = free ?? 0d;
+        CurrentFreeText = FreeText(free);
         InitialFreeText = string.Empty;
         CurrentDiffText = string.Empty;
         AddedDiffText = string.Empty;
@@ -290,57 +341,55 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ReadSpeedText = "R: 0 MBs";
         WriteSpeedText = "W: 0 MBs";
 
-        _maxAddedMb = 0;
-        _maxDeletedMb = 0;
-        _maxIgnoredDeletedMb = 0;
-        _maxIgnoredAddedMb = 0;
+        _peakAddedMb = 0;
+        _peakDeletedMb = 0;
         _currentDiffMb = 0;
         Elapsed = TimeSpan.Zero;
         ElapsedText = "00:00:00";
 
-        _log.Log(fromAutomation ? "Run" : "Manual", fromAutomation ? "Reset performed" : "Reseted");
+        if (fromAutomation) _log.Log("Run", "Reset performed", cleared);
+        else _log.Log("Manual", "Reset");
+    }
+
+    /// <summary>
+    /// Log a Start / Pause / Resume: a "Run" line with a snapshot of the values when the automation
+    /// did it (the report prints that snapshot under the line), a "Manual" line otherwise.
+    /// </summary>
+    private void LogAction(bool fromAutomation, string automatic, string manual)
+    {
+        if (fromAutomation) _log.Log("Run", automatic, Snapshot());
+        else _log.Log("Manual", manual);
     }
 
     private void OnTick(object? sender, EventArgs e)
     {
-        var now = DateTimeOffset.Now;
-        Elapsed += now - _lastTickTime;
-        _lastTickTime = now;
-        ElapsedText = HmsParser.Format(Elapsed);
+        AddElapsed();
         UpdateDisplay();
+    }
+
+    /// <summary>Add the time since the last update to the elapsed time (late ticks lose nothing).</summary>
+    private void AddElapsed()
+    {
+        var now = Stopwatch.GetTimestamp();
+        Elapsed += Stopwatch.GetElapsedTime(_lastTick, now);
+        _lastTick = now;
+        ElapsedText = HmsParser.Format(Elapsed);
     }
 
     private void UpdateDisplay()
     {
-        if (SelectedDrive is null) return;
-        var current = _driveService.GetFreeSpaceMb(SelectedDrive.DriveLetter);
+        // A drive that cannot be read this second (unplugged, not ready) keeps the last values: taking
+        // it for zero free space would make the whole free space a peak.
+        if (ReadFreeMb() is not { } current) return;
         var diff = Math.Round(_initialFreeMb - current, 2);
 
         CurrentFreeText = UnitFormatter.FormatFromMb(current);
         _currentDiffMb = diff;
         CurrentDiffText = UnitFormatter.FormatFromMb(diff);
 
-        if (IgnoreDeleted)
-        {
-            if (diff > _maxIgnoredDeletedMb) _maxIgnoredDeletedMb = diff;
-            AddedDiffText = UnitFormatter.FormatFromMb(_maxIgnoredDeletedMb);
-        }
-        else
-        {
-            if (diff > _maxAddedMb) _maxAddedMb = diff;
-            AddedDiffText = UnitFormatter.FormatFromMb(_maxAddedMb);
-        }
-
-        if (IgnoreAdded)
-        {
-            if (diff < _maxIgnoredAddedMb) _maxIgnoredAddedMb = diff;
-            DeletedDiffText = UnitFormatter.FormatFromMb(Math.Abs(_maxIgnoredAddedMb));
-        }
-        else
-        {
-            if (diff < _maxDeletedMb) _maxDeletedMb = diff;
-            DeletedDiffText = UnitFormatter.FormatFromMb(Math.Abs(_maxDeletedMb));
-        }
+        if (diff > _peakAddedMb) _peakAddedMb = diff;
+        if (-diff > _peakDeletedMb) _peakDeletedMb = -diff;
+        RefreshAddedDeleted();
 
         var sample = _disk.Sample();
         ReadSpeedText = $"R: {Math.Round(sample.ReadBytesPerSec / (1024d * 1024d))} MBs";
@@ -348,14 +397,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>Take a snapshot of the current values for inclusion in a "Run" log entry.</summary>
-    public DriveSnapshot Snapshot() => new(
-        SelectedDrive?.DriveLetter ?? "",
-        InitialFreeText,
-        CurrentFreeText,
-        CurrentDiffText,
-        AddedDiffText,
-        DeletedDiffText,
-        ElapsedText);
+    public DriveSnapshot Snapshot()
+    {
+        var session = RunStateValue != RunState.Reset;
+        return new DriveSnapshot(
+            SelectedDrive?.DriveLetter ?? "",
+            InitialFreeText,
+            CurrentFreeText,
+            session ? _currentDiffMb : null,
+            session ? AddedMb : null,
+            session ? DeletedMb : null,
+            ElapsedText,
+            AddedMax,
+            DeletedMax);
+    }
 
     /// <summary>Build the textual report from the log history and a live snapshot.</summary>
     public string BuildReport()
@@ -372,31 +427,32 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             if (entry.Mode == "Run" && entry.Snapshot is not null)
             {
                 hasRun = true;
-                sb.AppendLine(BuildSimpleReport(entry.Snapshot));
+                sb.AppendLine(BuildSimpleReport(entry.Snapshot, entry.Timestamp));
                 sb.AppendLine();
             }
         }
 
         // Always finish with a "live" snapshot block so the report includes current values.
         if (hasRun) sb.AppendLine();
-        sb.AppendLine(BuildSimpleReport(Snapshot()));
+        sb.AppendLine(BuildSimpleReport(Snapshot(), DateTimeOffset.Now));
         return sb.ToString();
     }
 
-    private static string BuildSimpleReport(DriveSnapshot snap)
+    /// <summary>One block of values, headed by the time they were taken.</summary>
+    private static string BuildSimpleReport(DriveSnapshot snap, DateTimeOffset at)
     {
-        var diff = UnitFormatter.Expand(snap.Diff);
-        var added = UnitFormatter.Expand(snap.Added);
-        var deleted = UnitFormatter.Expand(snap.Deleted);
+        var diff = UnitFormatter.ExpandFromMb(snap.DiffMb);
+        var added = UnitFormatter.ExpandFromMb(snap.AddedMb);
+        var deleted = UnitFormatter.ExpandFromMb(snap.DeletedMb);
 
         var sb = new StringBuilder();
-        sb.Append(DateTime.Now.ToString("HH:mm:ss")).AppendLine(" ___ Snap :");
+        sb.Append(at.ToString("HH:mm:ss", CultureInfo.InvariantCulture)).AppendLine(" ___ Snap :");
         sb.Append("Current Drive: ").AppendLine(snap.Drive);
         sb.Append("Initial Free Space: ").AppendLine(snap.Initial);
         sb.Append("Current Free Space: ").AppendLine(snap.Current);
         sb.Append("Current Difference: ").AppendLine(diff);
-        sb.Append("Maximum Added: ").AppendLine(added);
-        sb.Append("Maximum Deleted: ").AppendLine(deleted);
+        sb.Append(snap.AddedIsPeak ? "Maximum Added: " : "Added: ").AppendLine(added);
+        sb.Append(snap.DeletedIsPeak ? "Maximum Deleted: " : "Deleted: ").AppendLine(deleted);
         sb.Append("Elapsed Time: ").Append(snap.Elapsed);
         return sb.ToString();
     }

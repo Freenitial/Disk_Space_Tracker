@@ -2,12 +2,12 @@ namespace DiskSpaceTracker.Models;
 
 /// <summary>
 /// Text-file line comparison operators exposed to the user via six radio buttons:
-/// =, !=, ≠ (NotEqual), !* (NotContains), Starts, Ends.
+/// "=" (Equal), "!=" (NotEqual), "*" (Contains), "!*" (NotContains), "Starts", "Ends". The numbers
+/// are stored in presets.json: keep them.
 /// </summary>
 public enum ComparisonOperator
 {
     Equal = 0,
-    /// <summary>UI label is "!=", which maps to "Contains".</summary>
     Contains = 1,
     NotEqual = 2,
     NotContains = 3,

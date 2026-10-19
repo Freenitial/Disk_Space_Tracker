@@ -108,25 +108,30 @@ public class UnitFormatterTests
     public void FormatFromMb_SwitchesToGbAbove1000(double mb, string expected) =>
         UnitFormatter.FormatFromMb(mb).Should().Be(expected);
 
-    // ---- Expand ----
+    // ---- ExpandFromMb ----
+
+    // The lower units come from the MB value itself, not from the rounded GB text: 1530.9 MB shows
+    // as 1.5 GB but expands to its own byte count.
+    [Theory]
+    [InlineData(1024d, "1 GB / 1024 MB / 1048576 KB / 1073741824 B")]
+    [InlineData(1530.9d, "1.5 GB / 1530.9 MB / 1567641.6 KB / 1605264998 B")]
+    [InlineData(474.01d, "474.01 MB / 485386.24 KB / 497035510 B")]
+    [InlineData(-25.96d, "-25.96 MB / -26583.04 KB / -27221033 B")]
+    [InlineData(0d, "0 MB")]
+    [InlineData(-0.001d, "0 MB")]
+    public void ExpandFromMb_WritesEveryLowerUnit(double mb, string expected) =>
+        UnitFormatter.ExpandFromMb(mb).Should().Be(expected);
 
     [Fact]
-    public void Expand_ExpandsThroughLowerUnits() =>
-        UnitFormatter.Expand("1 GB").Should().Be("1 GB / 1024 MB / 1048576 KB / 1073741824 B");
+    public void ExpandFromMb_NoValue_IsEmpty() =>
+        UnitFormatter.ExpandFromMb(null).Should().BeEmpty();
 
+    // A small negative value rounds to zero without a minus sign.
     [Theory]
-    [InlineData("2 KB", "2 KB / 2048 B")]
-    [InlineData("0 MB", "0 MB")]
-    [InlineData("5 B", "5 B")]
-    public void Expand_HandlesVariousInputs(string input, string expected) =>
-        UnitFormatter.Expand(input).Should().Be(expected);
-
-    [Theory]
-    [InlineData(null, "")]
-    [InlineData("", "")]
-    [InlineData("not a size", "not a size")]
-    public void Expand_PassesThroughUnparseable(string? input, string expected) =>
-        UnitFormatter.Expand(input).Should().Be(expected);
+    [InlineData(-0.001d)]
+    [InlineData(-0.004d)]
+    public void Format_SmallNegative_IsZero(double value) =>
+        UnitFormatter.Format(value).Should().Be("0");
 
     // ---- RoundedBytesFromMb ----
 

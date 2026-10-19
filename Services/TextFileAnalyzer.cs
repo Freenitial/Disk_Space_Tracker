@@ -9,8 +9,9 @@ namespace DiskSpaceTracker.Services;
 /// <summary>
 /// Evaluates a text-file line condition. Performance-critical hot paths:
 /// <list type="bullet">
-/// <item><b>Tail reader</b> for negative-only selectors on UTF-8 / ANSI files: reads the file in 64 KB
-/// chunks from the end while counting <c>0x0A</c> bytes — only the tail is actually parsed.</item>
+/// <item><b>Tail reader</b> for negative-only selectors on UTF-8 files (with or without BOM; ANSI text
+/// reads right for ASCII only): reads the file in 64 KB chunks from the end while counting <c>0x0A</c>
+/// bytes — only the tail is actually parsed.</item>
 /// <item><b>Sequential scan + ring buffer</b> when both positive and negative selectors are present.
 /// The ring buffer is sized to <see cref="LineSelector.NeedLastK"/>.</item>
 /// <item><b>Trivial fast path</b>: empty needle with contains/starts/ends operator returns immediately
@@ -18,7 +19,8 @@ namespace DiskSpaceTracker.Services;
 /// <item>Negation is collapsed at the entry point via <see cref="NormalizedComparison"/>; the inner loop
 /// only deals with the four core operators.</item>
 /// </list>
-/// File I/O uses <see cref="FileShare.ReadWrite"/> so the analyzer never blocks the producer.
+/// File I/O shares read, write and delete, so the program writing the file can keep writing, rename or
+/// delete it meanwhile.
 /// </summary>
 public sealed class TextFileAnalyzer : ITextFileAnalyzer
 {
@@ -26,29 +28,36 @@ public sealed class TextFileAnalyzer : ITextFileAnalyzer
 
     public bool Test(string filePath, string lineContent, string lineNumber, ComparisonOperator op)
     {
-        var path = PathNormalizer.Normalize(filePath);
-        if (!File.Exists(path)) return false;
-
-        var normalized = NormalizedComparison.From(op);
-        var negated = normalized.Negated;
-        var coreOp = normalized.CoreOp;
-        var needle = lineContent ?? string.Empty;
-        var trivialAllLines = needle.Length == 0 && coreOp is ComparisonOperator.Contains or ComparisonOperator.StartsWith or ComparisonOperator.EndsWith;
-
-        var retIfMatch = !negated;
-        var retFinal = negated;
-
-        var selector = LineSelectorParser.Parse(lineNumber);
-        var posRanges = LineSelectorParser.NormalizeRanges(selector.PosRanges);
-        var negRanges = LineSelectorParser.NormalizeRanges(selector.NegRanges);
-
-        var tailOnly = !selector.MatchAny
-            && selector.PosIndices.Count == 0
-            && posRanges.Length == 0
-            && selector.NeedLastK > 0;
-
         try
         {
+            var path = PathNormalizer.Normalize(filePath);
+            if (!File.Exists(path)) return false;
+
+            // A selector that cannot be read ("5-10", "0", a word) selects nothing: the condition is
+            // false, rather than "no selected line matches" making != and !* true.
+            var selector = LineSelectorParser.Parse(lineNumber);
+            if (!selector.IsValid) return false;
+
+            var normalized = NormalizedComparison.From(op);
+            var negated = normalized.Negated;
+            var coreOp = normalized.CoreOp;
+            // Lines are compared without their trailing whitespace: so is the searched text where its
+            // end matters (equality, "ends with").
+            var needle = lineContent ?? string.Empty;
+            if (coreOp is ComparisonOperator.Equal or ComparisonOperator.EndsWith) needle = needle.TrimEnd();
+            var trivialAllLines = needle.Length == 0 && coreOp is ComparisonOperator.Contains or ComparisonOperator.StartsWith or ComparisonOperator.EndsWith;
+
+            var retIfMatch = !negated;
+            var retFinal = negated;
+
+            var posRanges = LineSelectorParser.NormalizeRanges(selector.PosRanges);
+            var negRanges = LineSelectorParser.NormalizeRanges(selector.NegRanges);
+
+            var tailOnly = !selector.MatchAny
+                && selector.PosIndices.Count == 0
+                && posRanges.Length == 0
+                && selector.NeedLastK > 0;
+
             if (tailOnly)
             {
                 var tailResult = TryTailEvaluate(path, selector, negRanges, needle, coreOp, trivialAllLines, retIfMatch, retFinal);
@@ -66,7 +75,7 @@ public sealed class TextFileAnalyzer : ITextFileAnalyzer
 
     /// <summary>
     /// Tail-reader fast path. Returns <c>null</c> when the file is UTF-16 (caller falls back to the
-    /// sequential path) or when the file is empty.
+    /// sequential path).
     /// </summary>
     private static bool? TryTailEvaluate(
         string path,
@@ -78,7 +87,7 @@ public sealed class TextFileAnalyzer : ITextFileAnalyzer
         bool retIfMatch,
         bool retFinal)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, ChunkSize, FileOptions.RandomAccess);
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, ChunkSize, FileOptions.RandomAccess);
         var len = fs.Length;
         if (len <= 0) return retFinal;
 
@@ -87,13 +96,10 @@ public sealed class TextFileAnalyzer : ITextFileAnalyzer
         var bomRead = fs.Read(bom);
         fs.Position = savedPosition;
 
-        Encoding encoding;
         if (bomRead >= 2 && bom[0] == 0xFF && bom[1] == 0xFE) return null; // UTF-16 LE → caller falls back.
         if (bomRead >= 2 && bom[0] == 0xFE && bom[1] == 0xFF) return null; // UTF-16 BE → caller falls back.
-
-        encoding = (bomRead >= 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF)
-            ? Encoding.UTF8
-            : Encoding.Default;
+        // UTF-8, with or without BOM (as the sequential path reads a file without BOM).
+        var utf8Bom = bomRead >= 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF;
 
         // Find the byte offset where the last (NeedLastK + 1) lines begin by scanning backwards
         // in 64 KB chunks counting LF bytes. Scan ONE newline more than needed: a file ending in
@@ -126,11 +132,16 @@ public sealed class TextFileAnalyzer : ITextFileAnalyzer
             tailStart = position;
         }
 
+        // A tail that reaches the start of the file must not take the BOM for text: the first line
+        // would begin with U+FEFF and never equal (or start with) anything.
+        if (utf8Bom && tailStart < 3) tailStart = 3;
+        if (tailStart >= len) return retFinal;
+
         int tailLen = (int)(len - tailStart);
         var bytes = new byte[tailLen];
         fs.Seek(tailStart, SeekOrigin.Begin);
         fs.ReadExactly(bytes, 0, tailLen);
-        var tailText = encoding.GetString(bytes);
+        var tailText = Encoding.UTF8.GetString(bytes);
         // Split on \r\n, \n, or \r. A single trailing terminator ends the last line rather than
         // starting a new empty one; Split() yields a trailing "" that is dropped so the -k indices
         // line up with the sequential path.
@@ -182,7 +193,7 @@ public sealed class TextFileAnalyzer : ITextFileAnalyzer
         bool retIfMatch,
         bool retFinal)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, ChunkSize, FileOptions.SequentialScan);
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, ChunkSize, FileOptions.SequentialScan);
         using var reader = new StreamReader(fs, detectEncodingFromByteOrderMarks: true);
 
         if (selector.MatchAny)

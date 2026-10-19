@@ -11,7 +11,7 @@ public interface IDriveService
 
     /// <summary>
     /// Free space on <paramref name="driveLetter"/> (e.g. "C:") expressed in megabytes,
-    /// rounded to two decimals.
+    /// rounded to two decimals; null when the drive cannot be read (not ready, removed, denied).
     /// </summary>
-    double GetFreeSpaceMb(string driveLetter);
+    double? GetFreeSpaceMb(string driveLetter);
 }

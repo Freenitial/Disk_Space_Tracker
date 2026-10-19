@@ -4,9 +4,9 @@ namespace DiskSpaceTracker.Helpers;
 
 /// <summary>
 /// Fast path normalization that does NOT touch the disk (no Path.GetFullPath which resolves
-/// symlinks, hits the working directory, etc.): trim quotes, expand environment variables,
-/// normalize slashes, and prefix \\?\ for >=260 chars to enable the long-path API. Designed to
-/// be called inside hot loops.
+/// symlinks, hits the working directory, etc.): trim quotes, expand environment variables and
+/// normalize slashes. Long paths need no "\\?\" prefix: .NET handles them, and the manifest declares
+/// long-path awareness. Designed to be called inside hot loops.
 /// </summary>
 public static class PathNormalizer
 {
@@ -18,10 +18,9 @@ public static class PathNormalizer
         if (string.IsNullOrWhiteSpace(path)) return string.Empty;
 
         // Fast path for already-clean paths: no env vars to expand, no forward slashes to flip, no
-        // surrounding quotes/whitespace to trim, and short enough to skip the long-path prefix.
-        // This is the common case in the per-tick hot loop and avoids all the allocations below.
-        if (path.Length < 260
-            && path.IndexOf('%') < 0
+        // surrounding quotes/whitespace to trim. This is the common case in the per-tick hot loop and
+        // avoids all the allocations below.
+        if (path.IndexOf('%') < 0
             && path.IndexOf('/') < 0
             && !char.IsWhiteSpace(path[0]) && !char.IsWhiteSpace(path[^1])
             && path[0] is not ('"' or '\'') && path[^1] is not ('"' or '\''))
@@ -29,20 +28,8 @@ public static class PathNormalizer
             return path;
         }
 
-        var s = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"', '\''))
+        return Environment.ExpandEnvironmentVariables(path.Trim().Trim('"', '\''))
             .Replace('/', '\\');
-
-        // Long-path prefix: matches a drive letter "C:" or a UNC "\\" prefix.
-        if (s.Length >= 2)
-        {
-            var hasDrive = s[1] == ':';
-            var isUnc = s[0] == '\\' && s[1] == '\\';
-            if ((hasDrive || isUnc) && s.Length >= 260 && !s.StartsWith(@"\\?\", StringComparison.Ordinal))
-            {
-                s = @"\\?\" + s;
-            }
-        }
-        return s;
     }
 
     /// <summary>True when the path contains an unescaped wildcard '*' or '?'.</summary>

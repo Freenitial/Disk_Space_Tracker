@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.Versioning;
@@ -8,60 +8,69 @@ using Microsoft.Extensions.Logging;
 namespace DiskSpaceTracker.Services;
 
 /// <summary>
-/// Launches an external command line. Routing rules:
+/// Launches an external command line. The line starts with the file to run when that names an
+/// existing file (quoted or not, see <see cref="SplitFirstToken"/>); the rest of the line is its
+/// arguments, passed on exactly as typed. Routing rules:
 /// <list type="bullet">
-/// <item>.ps1 → <c>powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File &lt;path&gt;</c></item>
-/// <item>.bat / .cmd → <c>cmd.exe /c "&lt;path&gt;" &lt;args&gt;</c></item>
-/// <item>.msi → <c>msiexec.exe /i "&lt;path&gt;"</c></item>
-/// <item>.lnk → <c>Process.Start(UseShellExecute=true)</c> so Windows resolves the shortcut target itself.</item>
-/// <item>.exe → direct <c>Process.Start</c>.</item>
-/// <item>arbitrary command → <c>cmd.exe /c &lt;command&gt;</c>.</item>
+/// <item>.exe / .com → started directly with its arguments; a program that asks for administrator
+/// rights (error 740) goes through the shell, which shows the UAC prompt.</item>
+/// <item>.bat / .cmd → <c>cmd.exe /s /c ""&lt;path&gt;" &lt;args&gt;"</c></item>
+/// <item>.ps1 → <c>powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "&lt;path&gt;" &lt;args&gt;</c></item>
+/// <item>.msi → <c>msiexec.exe /i "&lt;path&gt;" &lt;args&gt;</c></item>
+/// <item>any other file (.lnk, .vbs, a document…) → opened by the shell with its associated program.</item>
+/// <item>anything else (no existing file first) → <c>cmd.exe /s /c "&lt;command&gt;"</c>.</item>
 /// </list>
-/// All routes set the working directory to the executable's parent when known.
+/// cmd, PowerShell and msiexec are started from the system folder, never looked up elsewhere. The
+/// working directory is the file's folder, or the current directory for a raw command.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class ExecuteLauncher : IExecuteLauncher
 {
+    private const int ErrorElevationRequired = 740;
+
+    private static readonly string Cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+    private static readonly string PowerShell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+    private static readonly string MsiExec = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
+
     private readonly ILogger<ExecuteLauncher> _logger;
 
     public ExecuteLauncher(ILogger<ExecuteLauncher> logger) => _logger = logger;
 
-    public Process? Launch(string payload)
+    public Process? Launch(string payload, out string? error)
     {
-        if (string.IsNullOrWhiteSpace(payload)) return null;
-
+        error = null;
         try
         {
-            var command = Environment.ExpandEnvironmentVariables(payload).Trim();
-            if (command.Length == 0) return null;
-
-            var (exe, arguments) = SplitFirstToken(command);
-
-            string workingDirectory = Environment.CurrentDirectory;
-            if (exe is not null)
+            var command = Environment.ExpandEnvironmentVariables(payload ?? string.Empty).Trim();
+            if (command.Length == 0)
             {
-                var parent = Path.GetDirectoryName(exe);
-                if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent))
-                    workingDirectory = parent;
-
-                var ext = Path.GetExtension(exe).ToLowerInvariant();
-                return ext switch
-                {
-                    ".ps1" => StartProcess("powershell.exe", BuildPs1Args(exe, arguments), workingDirectory, useShellExecute: false),
-                    ".bat" or ".cmd" => StartCmd(exe, arguments, workingDirectory),
-                    ".msi" => StartProcess("msiexec.exe", BuildMsiArgs(exe, arguments), workingDirectory, useShellExecute: false),
-                    ".lnk" => StartShellExecute(exe, arguments, workingDirectory),
-                    _ => string.IsNullOrWhiteSpace(arguments)
-                        ? StartProcess(exe, Array.Empty<string>(), workingDirectory, useShellExecute: false)
-                        : StartProcess(exe, SplitArgs(arguments), workingDirectory, useShellExecute: false),
-                };
+                error = "no command";
+                return null;
             }
 
-            return StartCmd(null, command, workingDirectory);
+            var (file, arguments) = SplitFirstToken(command);
+            if (file is null) return StartCmd(null, command, Environment.CurrentDirectory);
+
+            var parent = Path.GetDirectoryName(file);
+            var workingDirectory = !string.IsNullOrEmpty(parent) && Directory.Exists(parent)
+                ? parent
+                : Environment.CurrentDirectory;
+
+            // The arguments go on as one raw string: split into ArgumentList items, a quoted
+            // argument would reach the program with its quotes escaped into it.
+            return Path.GetExtension(file).ToLowerInvariant() switch
+            {
+                ".exe" or ".com" => StartProgram(file, arguments, workingDirectory),
+                ".bat" or ".cmd" => StartCmd(file, arguments, workingDirectory),
+                ".ps1" => StartProcessRaw(PowerShell, Join($"-NoLogo -NoProfile -ExecutionPolicy Bypass -File \"{file}\"", arguments), workingDirectory),
+                ".msi" => StartProcessRaw(MsiExec, Join($"/i \"{file}\"", arguments), workingDirectory),
+                _ => StartShellExecute(file, arguments, workingDirectory),
+            };
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "ExecuteLauncher failed for payload: {Payload}", payload);
+            error = ex.Message;
             return null;
         }
     }
@@ -93,79 +102,36 @@ public sealed class ExecuteLauncher : IExecuteLauncher
             }
         }
 
-        var firstSpace = command.IndexOf(' ');
-        if (firstSpace > 0)
+        // Unquoted: the shortest part of the line, cut at a space or whole, that names an existing file,
+        // as CreateProcess reads an unquoted path with spaces ("C:\Program Files\app.exe --x" runs
+        // C:\Program Files\app.exe with --x). A path picked with Browse needs no quotes.
+        for (var space = command.IndexOf(' '); ; space = command.IndexOf(' ', space + 1))
         {
-            var head = command[..firstSpace];
-            var tail = command[(firstSpace + 1)..];
-            if (File.Exists(head)) return (head, tail);
-        }
-        else if (File.Exists(command))
-        {
-            return (command, string.Empty);
+            var head = space < 0 ? command : command[..space];
+            if (head.Length > 0 && File.Exists(head))
+                return (head, space < 0 ? string.Empty : command[(space + 1)..]);
+            if (space < 0) break;
         }
 
         return (null, command);
     }
 
-    private static IEnumerable<string> BuildPs1Args(string exe, string arguments)
-    {
-        var args = new List<string>(8) { "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $"\"{exe}\"" };
-        if (!string.IsNullOrWhiteSpace(arguments))
-            args.AddRange(SplitArgs(arguments));
-        return args;
-    }
+    private static string Join(string head, string arguments)
+        => string.IsNullOrWhiteSpace(arguments) ? head : $"{head} {arguments}";
 
-    private static IEnumerable<string> BuildMsiArgs(string exe, string arguments)
+    /// <summary>
+    /// A program, started directly. One whose manifest asks for administrator rights cannot be
+    /// started that way (error 740): the shell starts it instead, after the UAC prompt.
+    /// </summary>
+    private static Process? StartProgram(string file, string arguments, string workingDirectory)
     {
-        var args = new List<string>(4) { "/i", $"\"{exe}\"" };
-        if (!string.IsNullOrWhiteSpace(arguments))
-            args.AddRange(SplitArgs(arguments));
-        return args;
-    }
-
-    private static List<string> SplitArgs(string s)
-    {
-        var result = new List<string>();
-        var sb = new System.Text.StringBuilder();
-        bool inQuotes = false;
-        for (int i = 0; i < s.Length; i++)
-        {
-            var c = s[i];
-            if (c == '"') { inQuotes = !inQuotes; sb.Append(c); continue; }
-            if (!inQuotes && char.IsWhiteSpace(c))
-            {
-                if (sb.Length > 0) { result.Add(sb.ToString()); sb.Clear(); }
-                continue;
-            }
-            sb.Append(c);
-        }
-        if (sb.Length > 0) result.Add(sb.ToString());
-        return result;
-    }
-
-    private static Process? StartProcess(string fileName, IEnumerable<string> arguments, string workingDirectory, bool useShellExecute)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = fileName,
-            WorkingDirectory = workingDirectory,
-            UseShellExecute = useShellExecute,
-            CreateNoWindow = false,
-            WindowStyle = ProcessWindowStyle.Normal,
-        };
-        foreach (var arg in arguments) psi.ArgumentList.Add(arg);
-
         try
         {
-            // Return the live Process (the caller owns/disposes it) so completion can be polled via
-            // HasExited on this exact object, avoiding a GetProcessById(pid) that a recycled PID
-            // could spoof.
-            return Process.Start(psi);
+            return StartProcessRaw(file, arguments, workingDirectory);
         }
-        catch
+        catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorElevationRequired)
         {
-            return null;
+            return StartShellExecute(file, arguments, workingDirectory);
         }
     }
 
@@ -181,7 +147,7 @@ public sealed class ExecuteLauncher : IExecuteLauncher
         string inner = exe is null
             ? arguments
             : string.IsNullOrWhiteSpace(arguments) ? $"\"{exe}\"" : $"\"{exe}\" {arguments}";
-        return StartProcessRaw("cmd.exe", $"/s /c \"{inner}\"", workingDirectory);
+        return StartProcessRaw(Cmd, $"/s /c \"{inner}\"", workingDirectory);
     }
 
     private static Process? StartProcessRaw(string fileName, string rawArguments, string workingDirectory)
@@ -195,10 +161,15 @@ public sealed class ExecuteLauncher : IExecuteLauncher
             CreateNoWindow = false,
             WindowStyle = ProcessWindowStyle.Normal,
         };
-        // Let Process.Start exceptions bubble to Launch's catch, which logs them with the payload.
+        // Let Process.Start exceptions bubble to Launch's catch, which reports them.
         return Process.Start(psi);
     }
 
+    /// <summary>
+    /// Open through the shell (ShellExecuteEx): shortcuts, documents and scripts with their associated
+    /// program, programs that need elevation. Returns null when the shell started no new process (the
+    /// file went to a program already running): there is then nothing to wait for.
+    /// </summary>
     private static Process? StartShellExecute(string fileName, string arguments, string workingDirectory)
     {
         var psi = new ProcessStartInfo
@@ -211,7 +182,7 @@ public sealed class ExecuteLauncher : IExecuteLauncher
         if (!string.IsNullOrWhiteSpace(arguments))
             psi.Arguments = arguments;
 
-        // Let Process.Start exceptions bubble to Launch's catch, which logs them with the payload.
+        // Let Process.Start exceptions bubble to Launch's catch, which reports them.
         return Process.Start(psi);
     }
 }

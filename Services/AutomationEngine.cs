@@ -41,6 +41,10 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
     private MainWindowViewModel? _main;
     private bool _tickBusy;
 
+    /// <summary>The trigger whose action runs: the state it changes does not restart it (Loop and its
+    /// latch decide what follows a firing).</summary>
+    private AutomationTriggerKind? _firing;
+
     public AutomationEngine(
         ILogService log,
         INotificationSoundService sound,
@@ -68,10 +72,6 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         _timer.Tick += OnTick;
     }
 
-    public bool IsRunning => _timer.IsEnabled;
-
-    public int ActiveTriggerCount => _main?.Automation?.ActiveTriggerCount ?? 0;
-
     public void Bind(MainWindowViewModel main) => _main = main;
 
     public void Start()
@@ -85,13 +85,16 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
     {
         if (!_timer.IsEnabled) return;
         _timer.Stop();
-        // Release any in-flight Execute process handles — OnTick won't run again to dispose them.
-        DisposeExecuteProcesses();
+        // The Execute states are kept: a command still running is waited for again when a trigger
+        // is armed (Rearm), instead of being launched a second time.
         _log.Log("Engine", "Automation engine stopped");
     }
 
     public void OnTriggerToggled(AutomationTriggerKind kind)
     {
+        // Armed or disarmed, the trigger starts afresh. The timer may have stopped meanwhile (it
+        // stops with the last armed trigger), so no tick would ever see the change.
+        Rearm(kind);
         if (_main is null) return;
         if (_main.Automation.ActiveTriggerCount > 0)
         {
@@ -103,10 +106,69 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         }
     }
 
-    public void ResetAllExecuteStates() => DisposeExecuteProcesses();
+    /// <summary>
+    /// The manual Reset: every Execute condition may run its command again. A command still running
+    /// is still waited for (launching it twice would help nobody).
+    /// </summary>
+    public void ResetAllExecuteStates()
+    {
+        foreach (var runtime in _runtime.Values)
+        {
+            if (runtime.ExecuteProcess is not null && _launcher.IsRunning(runtime.ExecuteProcess)) continue;
+            runtime.ExecuteProcess?.Dispose();
+            runtime.ExecuteProcess = null;
+            runtime.ExecuteFinished = false;
+            runtime.ExecuteFailedFor = null;
+        }
+    }
 
-    /// <summary>Dispose every in-flight Execute process handle and clear its state. Disposing the
-    /// Process object frees our OS handle; it does not kill the (fire-and-forget) child process.</summary>
+    /// <summary>
+    /// Clear a trigger's transient state: no latch from an earlier firing, no countdown carried over.
+    /// A command its Execute condition launched and that still runs is kept (it is not launched
+    /// twice); a finished or failed one runs again.
+    /// </summary>
+    private void Rearm(AutomationTriggerKind kind)
+    {
+        var runtime = _runtime[kind];
+        runtime.Generation++;
+        runtime.SatisfiedLastTick = false;
+        runtime.EligibleLastTick = false;
+        runtime.WaitStart = null;
+        runtime.WaitTargetSeconds = null;
+        // A command that ended while the trigger was disarmed was never seen ending: it runs again.
+        if (runtime.ExecuteProcess is not null && !_launcher.IsRunning(runtime.ExecuteProcess))
+        {
+            runtime.ExecuteProcess.Dispose();
+            runtime.ExecuteProcess = null;
+        }
+        if (runtime.ExecuteProcess is null) runtime.ExecuteFinished = false;
+        runtime.ExecuteFailedFor = null;
+        if (_main is not null) _main.Automation.TabFor(kind).Conditions.WaitTime.Countdown = string.Empty;
+    }
+
+    /// <summary>
+    /// The run state changed (a click, or a trigger's action). A trigger whose state gate closed starts
+    /// afresh when it opens again, even when no tick saw it closed (Pause then Resume within two
+    /// seconds): its wait starts over and its latch is cleared, and a tick already under way does not
+    /// apply its results to it. Its Execute state is kept, as when a tick sees the gate closed.
+    /// </summary>
+    public void OnRunStateChanged(RunState state)
+    {
+        foreach (var kind in Enum.GetValues<AutomationTriggerKind>())
+        {
+            if (kind.IsEligible(state) || kind == _firing) continue;
+            var runtime = _runtime[kind];
+            runtime.Generation++;
+            runtime.SatisfiedLastTick = false;
+            runtime.EligibleLastTick = false;
+            runtime.WaitStart = null;
+            runtime.WaitTargetSeconds = null;
+            if (_main is not null) _main.Automation.TabFor(kind).Conditions.WaitTime.Countdown = string.Empty;
+        }
+    }
+
+    /// <summary>Dispose every Execute process handle and clear its state (application exit). Disposing
+    /// the Process object frees our OS handle; it does not kill the (fire-and-forget) child process.</summary>
     private void DisposeExecuteProcesses()
     {
         foreach (var runtime in _runtime.Values)
@@ -114,6 +176,7 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
             runtime.ExecuteProcess?.Dispose();
             runtime.ExecuteProcess = null;
             runtime.ExecuteFinished = false;
+            runtime.ExecuteFailedFor = null;
         }
     }
 
@@ -124,7 +187,11 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         DisposeExecuteProcesses();
     }
 
-    private async void OnTick(object? sender, EventArgs e)
+    private async void OnTick(object? sender, EventArgs e) => await TickAsync();
+
+    /// <summary>One automation tick (the timer's handler; the tests call it directly). It never
+    /// throws: a failure is logged.</summary>
+    internal async Task TickAsync()
     {
         // Reentrancy guard: if the previous tick's off-thread probes are still running when the
         // timer fires again, skip this tick rather than overlapping evaluations.
@@ -177,7 +244,7 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
                     continue;
                 }
 
-                var te = new TabEval(tab, runtime, runtime.SatisfiedLastTick);
+                var te = new TabEval(tab, runtime, runtime.SatisfiedLastTick, runtime.Generation);
                 foreach (var condition in tab.Conditions.AllConditions)
                 {
                     if (!condition.IsEnabled) continue;
@@ -248,9 +315,12 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
             // (2c) Apply per-condition results, combine, and fire (UI thread).
             foreach (var te in evals)
             {
-                // A UI handler (trigger toggle / reset) can run during the await above; don't apply
-                // results or fire for a trigger that was deactivated in the meantime.
-                if (!te.Tab.IsActive) continue;
+                // A UI handler (trigger toggle, Start/Pause/Reset click) or an earlier firing can run
+                // during the await above: don't apply results or fire for a trigger that was
+                // disarmed or armed again, or whose state gate closed, in the meantime (even if it
+                // opened again: its wait started over).
+                if (te.Runtime.Generation != te.Generation
+                    || !te.Tab.IsActive || !te.Tab.Kind.IsEligible(_main.RunStateValue)) continue;
 
                 var results = new bool[te.Conditions.Count];
                 for (int i = 0; i < te.Conditions.Count; i++)
@@ -266,7 +336,9 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
                     Fire(te.Tab, te.Runtime);
 
                 // Latch: when looping without a WaitTime gate, never latch (re-fire while conditions
-                // hold); otherwise reflect current met status.
+                // hold); otherwise reflect current met status. A firing that disarmed the trigger or
+                // closed its gate has already cleared the latch.
+                if (te.Runtime.Generation != te.Generation) continue;
                 var loop = te.Tab.AfterActions.Loop;
                 var hasWaitTime = te.Tab.Conditions.WaitTime.IsEnabled;
                 te.Runtime.SatisfiedLastTick = (loop && !hasWaitTime) ? false : met;
@@ -298,12 +370,11 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
             return;
         }
 
-        if (runtime.WaitStart is null)
-            runtime.WaitStart = DateTimeOffset.Now;
+        runtime.WaitStart ??= Stopwatch.GetTimestamp();
         // Refresh the target every tick so editing the Time textbox mid-countdown takes effect.
         runtime.WaitTargetSeconds = (long)Math.Max(0, Math.Floor(ts.Value.TotalSeconds));
 
-        var elapsed = DateTimeOffset.Now - runtime.WaitStart.Value;
+        var elapsed = Stopwatch.GetElapsedTime(runtime.WaitStart.Value);
         var elapsedSeconds = (long)Math.Max(0, Math.Floor(elapsed.TotalSeconds));
         var remain = Math.Max(0, (runtime.WaitTargetSeconds ?? 0) - elapsedSeconds);
         tab.Conditions.WaitTime.Countdown = remain > 0 ? FormatHms(remain) : string.Empty;
@@ -324,14 +395,14 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
 
         if (runtime.WaitStart is null)
         {
-            runtime.WaitStart = DateTimeOffset.Now;
+            runtime.WaitStart = Stopwatch.GetTimestamp();
             runtime.WaitTargetSeconds = (long)Math.Max(0, Math.Floor(ts.Value.TotalSeconds));
             return false;
         }
 
         // Refresh the target every tick so a mid-countdown edit of the Time textbox takes effect.
         runtime.WaitTargetSeconds = (long)Math.Max(0, Math.Floor(ts.Value.TotalSeconds));
-        var elapsed = DateTimeOffset.Now - runtime.WaitStart.Value;
+        var elapsed = Stopwatch.GetElapsedTime(runtime.WaitStart.Value);
         var elapsedSeconds = (long)Math.Max(0, Math.Floor(elapsed.TotalSeconds));
         return elapsedSeconds >= (runtime.WaitTargetSeconds ?? 0);
     }
@@ -353,15 +424,35 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
             return false;
         }
 
-        var proc = _launcher.Launch(ex.Path);
+        // No command yet (an empty field): false, like any other empty condition, and nothing to log.
+        if (string.IsNullOrWhiteSpace(ex.Path)) return false;
+
+        // A command that could not start is not tried again until its line changes or the trigger
+        // is armed again (or Reset pressed): it would fail the same way, possibly with a UAC prompt
+        // at every tick.
+        if (runtime.ExecuteFailedFor is not null && runtime.ExecuteFailedFor == ex.Path) return false;
+
+        var proc = _launcher.Launch(ex.Path, out var error);
         if (proc is not null)
         {
+            runtime.ExecuteFailedFor = null;
             runtime.ExecuteProcess = proc;
             _log.Log("Action", $"Execute launched: {ex.Path}, waiting for exit");
             return false;
         }
 
-        _log.Log("Error", $"Execute launch failed: {ex.Path}");
+        if (error is null)
+        {
+            // The shell handed the file to a program already running (a document, a folder, a URL):
+            // there is no process of ours to wait for.
+            runtime.ExecuteFailedFor = null;
+            runtime.ExecuteFinished = true;
+            _log.Log("Action", $"Execute opened: {ex.Path} (no process to wait for)");
+            return true;
+        }
+
+        runtime.ExecuteFailedFor = ex.Path;
+        _log.Log("Error", $"Execute launch failed: {ex.Path}: {error}");
         return false;
     }
 
@@ -377,22 +468,30 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
             catch (Exception ex) { _logger.LogWarning(ex, "Bip failed"); }
         }
 
-        switch (tab.Kind)
+        _firing = tab.Kind;
+        try
         {
-            case AutomationTriggerKind.Start:
-                if (_main.RunStateValue == RunState.Reset) _main.StartTracking(fromAutomation: true);
-                break;
-            case AutomationTriggerKind.Pause:
-                if (_main.RunStateValue == RunState.Started) _main.PauseTracking(fromAutomation: true);
-                break;
-            case AutomationTriggerKind.Resume:
-                if (_main.RunStateValue == RunState.Paused) _main.ResumeTracking(fromAutomation: true);
-                break;
-            case AutomationTriggerKind.Reset:
-                _main.ResetTracking(fromAutomation: true);
-                if (tab.AfterActions.Restart && _main.RunStateValue == RunState.Reset)
-                    _main.StartTracking(fromAutomation: true);
-                break;
+            switch (tab.Kind)
+            {
+                case AutomationTriggerKind.Start:
+                    if (_main.RunStateValue == RunState.Reset) _main.StartTracking(fromAutomation: true);
+                    break;
+                case AutomationTriggerKind.Pause:
+                    if (_main.RunStateValue == RunState.Started) _main.PauseTracking(fromAutomation: true);
+                    break;
+                case AutomationTriggerKind.Resume:
+                    if (_main.RunStateValue == RunState.Paused) _main.ResumeTracking(fromAutomation: true);
+                    break;
+                case AutomationTriggerKind.Reset:
+                    _main.ResetTracking(fromAutomation: true);
+                    if (tab.AfterActions.Restart && _main.RunStateValue == RunState.Reset)
+                        _main.StartTracking(fromAutomation: true);
+                    break;
+            }
+        }
+        finally
+        {
+            _firing = null;
         }
 
         // Re-arm the Execute condition for the next cycle — but ONLY if its launched process
@@ -425,8 +524,6 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
             tab.IsActive = false;
             OnTriggerToggled(tab.Kind);
         }
-
-        runtime.LastFire = DateTimeOffset.Now;
     }
 
     /// <summary>Per-trigger transient runtime state held outside the view-model.</summary>
@@ -434,11 +531,16 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
     {
         public bool SatisfiedLastTick;
         public bool EligibleLastTick;
-        public DateTimeOffset? WaitStart;
+        /// <summary>Stopwatch timestamp of the countdown's start (monotonic: a clock change does not shift it).</summary>
+        public long? WaitStart;
         public long? WaitTargetSeconds;
         public Process? ExecuteProcess;
         public bool ExecuteFinished;
-        public DateTimeOffset? LastFire;
+        /// <summary>The command line that could not start, not launched again while unchanged.</summary>
+        public string? ExecuteFailedFor;
+        /// <summary>Bumped when the trigger is armed or disarmed, or its state gate closes: a tick
+        /// that read the trigger before does not apply its results to it.</summary>
+        public int Generation;
     }
 
     /// <summary>One tab's in-flight evaluation for the current tick.</summary>
@@ -447,13 +549,15 @@ public sealed class AutomationEngine : IAutomationEngine, IDisposable
         public readonly AutomationTabViewModel Tab;
         public readonly TriggerRuntime Runtime;
         public readonly bool Prev;
+        public readonly int Generation;
         public readonly List<CondEval> Conditions = new();
 
-        public TabEval(AutomationTabViewModel tab, TriggerRuntime runtime, bool prev)
+        public TabEval(AutomationTabViewModel tab, TriggerRuntime runtime, bool prev, int generation)
         {
             Tab = tab;
             Runtime = runtime;
             Prev = prev;
+            Generation = generation;
         }
 
         public void Add(ConditionViewModelBase condition, bool immediate)

@@ -46,24 +46,24 @@ public sealed class DriveService : IDriveService
         return result.OrderBy(static d => d.DriveLetter, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    public double GetFreeSpaceMb(string driveLetter)
+    public double? GetFreeSpaceMb(string driveLetter)
     {
-        if (string.IsNullOrWhiteSpace(driveLetter)) return 0d;
+        if (string.IsNullOrWhiteSpace(driveLetter)) return null;
         var letter = driveLetter.Length >= 1 ? driveLetter[..1] : driveLetter;
 
         try
         {
             var info = new DriveInfo(letter);
-            if (!info.IsReady) return 0d;
+            if (!info.IsReady) return null;
             // 1 MB == 1_048_576 bytes (DriveInfo reports binary), rounded to 2 decimals.
             return Math.Round((double)info.AvailableFreeSpace / (1024d * 1024d), 2);
         }
         catch (Exception ex)
         {
-            // Drive not ready / removed / access denied: report 0 free (graceful UI degradation),
-            // but log so a persistent failure is diagnosable instead of silently masked.
+            // Drive removed / access denied: no reading (the session keeps its last values rather than
+            // taking the whole free space for a change), logged so a persistent failure is diagnosable.
             _logger.LogDebug(ex, "GetFreeSpaceMb failed for drive '{Drive}'", driveLetter);
-            return 0d;
+            return null;
         }
     }
 }

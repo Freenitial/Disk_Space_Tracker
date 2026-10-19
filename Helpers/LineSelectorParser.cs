@@ -18,10 +18,13 @@ namespace DiskSpaceTracker.Helpers;
 /// <item><description>Open positive: <c>5:</c> (line 5 onwards).</description></item>
 /// <item><description>Open prefix: <c>:5</c> (lines 1..5) or <c>:-3</c> (any of last 3 lines).</description></item>
 /// </list>
+/// <para>Anything else (<c>5-10</c>, <c>0</c>, a word, a number out of range) makes the selector invalid
+/// (<see cref="LineSelector.IsValid"/>): it then selects nothing and the condition is false.</para>
 /// </summary>
 public static partial class LineSelectorParser
 {
-    [GeneratedRegex(@"^\s*([+-]?\d+)?\s*(?:_{1}|:{1}|\.{2,3})\s*([+-]?\d+)?\s*$", RegexOptions.CultureInvariant)]
+    // [0-9], not \d: \d also matches non-ASCII digits, which int.Parse refuses.
+    [GeneratedRegex(@"^\s*([+-]?[0-9]+)?\s*(?:_|:|\.{2,3})\s*([+-]?[0-9]+)?\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex RangeRegex();
 
     /// <summary>Parse a selector string into a <see cref="LineSelector"/>. Returns an empty selector for null/blank input.</summary>
@@ -45,107 +48,103 @@ public static partial class LineSelectorParser
         }
 
         var tokens = spec.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // Only separators (",", ";;"): nothing selected, nothing to read.
+        if (tokens.Length == 0) result.IsValid = false;
         foreach (var token in tokens)
         {
-            // Plain integer first (avoid regex on simple cases — the hot path for "any" / "1" / "-1").
-            if (int.TryParse(token, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n))
-            {
-                if (n > 0)
-                    result.PosIndices.Add(n);
-                else if (n < 0)
-                {
-                    var k = -n;
-                    result.NegIndices.Add(k);
-                    if (k > result.NeedLastK) result.NeedLastK = k;
-                }
-                continue;
-            }
-
-            var match = RangeRegex().Match(token);
-            if (!match.Success) continue;
-
-            var aText = match.Groups[1].Success ? match.Groups[1].Value : null;
-            var bText = match.Groups[2].Success ? match.Groups[2].Value : null;
-            if (aText is null && bText is null) continue;
-
-            if (aText is null)
-            {
-                // Open prefix, e.g. ":5" or ":-3".
-                var b = int.Parse(bText!, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-                if (b > 0)
-                    result.PosRanges.Add((1, b));
-                else if (b < 0)
-                {
-                    var m = -b;
-                    result.NegRanges.Add((1, m));
-                    if (m > result.NeedLastK) result.NeedLastK = m;
-                }
-                continue;
-            }
-
-            if (bText is null)
-            {
-                // Open positive end, e.g. "5:".
-                var a = int.Parse(aText, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-                if (a > 0)
-                    result.PosRanges.Add((a, int.MaxValue));
-                else if (a < 0)
-                {
-                    var kEnd = -a;
-                    result.NegRanges.Add((1, kEnd));
-                    if (kEnd > result.NeedLastK) result.NeedLastK = kEnd;
-                }
-                continue;
-            }
-
-            var aVal = int.Parse(aText, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-            var bVal = int.Parse(bText, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-
-            // A zero endpoint is meaningless for 1-based line numbers; treat it as "absent" so
-            // "0:5" behaves like ":5" and "5:0" like "5:" instead of being silently mis-parsed.
-            if (aVal == 0 && bVal == 0)
-                continue;
-            if (aVal == 0)
-            {
-                if (bVal > 0) result.PosRanges.Add((1, bVal));
-                else { var m = -bVal; result.NegRanges.Add((1, m)); if (m > result.NeedLastK) result.NeedLastK = m; }
-                continue;
-            }
-            if (bVal == 0)
-            {
-                if (aVal > 0) result.PosRanges.Add((aVal, int.MaxValue));
-                else { var m = -aVal; result.NegRanges.Add((1, m)); if (m > result.NeedLastK) result.NeedLastK = m; }
-                continue;
-            }
-
-            if (aVal > 0 && bVal > 0)
-            {
-                if (aVal > bVal) (aVal, bVal) = (bVal, aVal);
-                result.PosRanges.Add((aVal, bVal));
-            }
-            else if (aVal < 0 && bVal < 0)
-            {
-                var p = -aVal;
-                var q = -bVal;
-                if (p > q) (p, q) = (q, p);
-                result.NegRanges.Add((p, q));
-                if (q > result.NeedLastK) result.NeedLastK = q;
-            }
-            else
-            {
-                // Mixed sign: the two endpoints live in different coordinate spaces and can't form a
-                // single contiguous range, so treat each independently. Positive -> open forward
-                // range; negative -> last-K window.
-                int posEnd = aVal > 0 ? aVal : bVal;
-                int negEnd = aVal < 0 ? -aVal : -bVal;
-                result.PosRanges.Add((posEnd, int.MaxValue));
-                result.NegRanges.Add((1, negEnd));
-                if (negEnd > result.NeedLastK) result.NeedLastK = negEnd;
-            }
+            if (!ParseToken(token, result))
+                result.IsValid = false;
         }
 
         return result;
     }
+
+    /// <summary>
+    /// Selectors past the last million lines are refused: the ring buffer that keeps the last lines
+    /// is sized to the deepest negative selector.
+    /// </summary>
+    private const int MaxLastLines = 1_000_000;
+
+    /// <summary>Add one token (<c>5</c>, <c>-1</c>, <c>5:10</c>…) to <paramref name="result"/>; false when it cannot be read.</summary>
+    private static bool ParseToken(string token, LineSelector result)
+    {
+        // "any" among other selectors: every line.
+        if (string.Equals(token, "any", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(token, "(any)", StringComparison.OrdinalIgnoreCase))
+        {
+            result.MatchAny = true;
+            return true;
+        }
+
+        // Plain integer first (avoid regex on simple cases — the hot path for "1" / "-1").
+        if (TryPoint(token, out var n))
+        {
+            if (n == 0) return false;
+            return n > 0 ? AddIndex(result, n) : AddLast(result, -n, -n);
+        }
+
+        var match = RangeRegex().Match(token);
+        if (!match.Success) return false;
+
+        var aText = match.Groups[1].Success ? match.Groups[1].Value : null;
+        var bText = match.Groups[2].Success ? match.Groups[2].Value : null;
+        int aVal = 0, bVal = 0;
+        if (aText is not null && !TryPoint(aText, out aVal)) return false;
+        if (bText is not null && !TryPoint(bText, out bVal)) return false;
+
+        // A zero (or missing) endpoint is "absent": "0:5" and ":5" are lines 1-5, "5:0" and "5:" line 5
+        // onwards, ":-3" the last three lines.
+        if (aVal == 0 && bVal == 0) return false;
+        if (aVal == 0 || bVal == 0)
+        {
+            var end = aVal == 0 ? bVal : aVal;
+            if (end < 0) return AddLast(result, 1, -end);
+            result.PosRanges.Add(aVal == 0 ? (1, end) : (end, int.MaxValue));
+            return true;
+        }
+
+        if (aVal > 0 && bVal > 0)
+        {
+            if (aVal > bVal) (aVal, bVal) = (bVal, aVal);
+            result.PosRanges.Add((aVal, bVal));
+            return true;
+        }
+        if (aVal < 0 && bVal < 0)
+        {
+            var p = -aVal;
+            var q = -bVal;
+            if (p > q) (p, q) = (q, p);
+            return AddLast(result, p, q);
+        }
+
+        // Mixed sign: the two endpoints live in different coordinate spaces and can't form a single
+        // contiguous range, so treat each independently. Positive -> open forward range; negative ->
+        // last-K window.
+        result.PosRanges.Add((aVal > 0 ? aVal : bVal, int.MaxValue));
+        return AddLast(result, 1, aVal < 0 ? -aVal : -bVal);
+    }
+
+    private static bool AddIndex(LineSelector result, int line)
+    {
+        result.PosIndices.Add(line);
+        return true;
+    }
+
+    /// <summary>The last lines <paramref name="from"/> to <paramref name="to"/> (1 = the last line).</summary>
+    private static bool AddLast(LineSelector result, int from, int to)
+    {
+        if (to > MaxLastLines) return false;
+        if (from == to) result.NegIndices.Add(from);
+        else result.NegRanges.Add((from, to));
+        if (to > result.NeedLastK) result.NeedLastK = to;
+        return true;
+    }
+
+    /// <summary>An ASCII integer with an optional sign, within <see cref="int"/> range and not <see cref="int.MinValue"/>.</summary>
+    private static bool TryPoint(string text, out int value)
+        => int.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+                        CultureInfo.InvariantCulture, out value)
+           && value != int.MinValue;
 
     /// <summary>
     /// Sort and merge overlapping or adjacent ranges. Operates on either positive or negative

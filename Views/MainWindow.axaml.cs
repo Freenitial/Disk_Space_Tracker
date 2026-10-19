@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using DiskSpaceTracker.Interop;
+using DiskSpaceTracker.Services;
 using DiskSpaceTracker.ViewModels;
 
 namespace DiskSpaceTracker.Views;
@@ -11,9 +13,10 @@ namespace DiskSpaceTracker.Views;
 /// Borderless main window:
 /// <list type="bullet">
 /// <item>Title bar drag → <see cref="Window.BeginMoveDrag"/>.</item>
-/// <item>Minimize / Close buttons in the title bar.</item>
+/// <item>Help (also F1), Minimize and Close buttons in the title bar.</item>
 /// <item>The Auto panel slides in at the bottom and grows the window height.</item>
 /// <item>The Logs sidebar slides in at the right and grows the window width.</item>
+/// <item>Rounded corners on Windows 11, asked of DWM (<see cref="RoundCorners"/>).</item>
 /// </list>
 /// The window is non-resizable with fixed sizes.
 /// </summary>
@@ -88,10 +91,62 @@ public partial class MainWindow : Window
         MinHeight = h;
     }
 
+    protected override void OnOpened(System.EventArgs e)
+    {
+        base.OnOpened(e);
+        RoundCorners();
+    }
+
+    /// <summary>
+    /// Windows 11 rounds framed windows only: this borderless one opts in through DWM, with the
+    /// theme's border color (DstBorderColor, #505050) for the outline along the rounded edge. The
+    /// window's resizes (Auto panel, Logs sidebar) keep the shape. On Windows 10 the attributes do
+    /// not exist and the calls fail: the corners stay square there, as before.
+    /// </summary>
+    private void RoundCorners()
+    {
+        if (!System.OperatingSystem.IsWindows() || TryGetPlatformHandle() is not { Handle: not 0 } handle) return;
+        var round = Dwm.DWMWCP_ROUND;
+        Dwm.DwmSetWindowAttribute(handle.Handle, Dwm.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+        // COLORREF is 0x00BBGGRR.
+        var border = 0x00505050;
+        Dwm.DwmSetWindowAttribute(handle.Handle, Dwm.DWMWA_BORDER_COLOR, ref border, sizeof(int));
+    }
+
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             BeginMoveDrag(e);
+    }
+
+    private void OnHelpClick(object? sender, RoutedEventArgs e) => OpenHelp();
+
+    /// <summary>Time of the last F1 press (Environment.TickCount64).</summary>
+    private long _lastF1;
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key != Key.F1 || e.Handled) return;
+        e.Handled = true;
+        // A held key repeats: one page, not one per repetition.
+        var now = Environment.TickCount64;
+        var repeated = now - _lastF1 < 1000;
+        _lastF1 = now;
+        if (!repeated) OpenHelp();
+    }
+
+    /// <summary>Open the documentation in the browser; say so when that fails.</summary>
+    private async void OpenHelp()
+    {
+        try
+        {
+            HelpLauncher.Open();
+        }
+        catch (System.Exception ex)
+        {
+            await new MessageWindow("Help", $"The documentation could not be opened: {ex.Message}").ShowDialog(this);
+        }
     }
 
     private void OnMinimizeClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;

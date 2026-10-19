@@ -14,7 +14,7 @@
     <AssemblyName>Disk_Space_Tracker</AssemblyName>
     <AssemblyTitle>Disk Space Tracker</AssemblyTitle>
     <Product>Disk Space Tracker</Product>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Multi-resolution ICO embedded in the .exe → shown by Windows Explorer / shortcuts. -->
     <ApplicationIcon>Assets/logo.ico</ApplicationIcon>
@@ -56,6 +56,12 @@
     <!-- True single-file static link: roll Skia/HarfBuzz .lib into the .exe via link.exe. -->
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <StaticExecutable>true</StaticExecutable>
+
+    <!-- The full Build on publish. The .NET 11 rc.2 SDK publishes Native AOT "optimized" by
+         default (UseOptimizedPublish): Compile only, not Build, so Avalonia's XAML compiler
+         never rewrites the assembly the AOT compiler then reads. The exe starts but its window
+         dies ("No precompiled XAML found for DiskSpaceTracker.App"). build.cmd checks the exe. -->
+    <UseOptimizedPublish>false</UseOptimizedPublish>
   </PropertyGroup>
 
   <!-- Static linking of Skia + HarfBuzz for true single-file NativeAOT publish.
@@ -100,12 +106,16 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
+    <!-- The documentation, opened by the title bar's "?" button (Services/HelpLauncher.cs). -->
+    <EmbeddedResource Include="docs/help.html" LogicalName="help.html" />
   </ItemGroup>
 
   <!-- The unit-test project lives in Tests/ under this directory; keep its sources out of the
-       app's implicit compile glob so the app and tests build independently. -->
+       app's implicit compile glob so the app and tests build independently. The tests drive the
+       automation engine's tick directly (AutomationEngine.TickAsync). -->
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
+    <InternalsVisibleTo Include="DiskSpaceTracker.Tests" />
   </ItemGroup>
 
   <!--
@@ -115,8 +125,8 @@
                       static libs already linked into the .exe).
       • libSkiaSharp.dll / libHarfBuzzSharp.dll : dynamic copies pulled in transitively by
                       Avalonia.Skia. Redundant — we link them statically via the .lib.
-      • av_libglesv2.dll : ANGLE EGL backend. We render via WGL (native opengl32.dll), so
-                      this DLL is never loaded. Dropping it is the whole point of WGL.
+      • av_libglesv2.dll : ANGLE EGL backend. The app renders in software
+                      (Win32RenderingMode.Software in Program.cs), so it is never loaded.
     Purge them all post-publish so the output stays a true single-file .exe.
   -->
   <Target Name="StripRedundantNativeAssetsFromPublish" AfterTargets="Publish">

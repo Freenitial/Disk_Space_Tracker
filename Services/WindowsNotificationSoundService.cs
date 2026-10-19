@@ -9,7 +9,7 @@ namespace DiskSpaceTracker.Services;
 /// <summary>
 /// Plays the standard Windows notification sound (notify.wav) used by the "Bip" after-action.
 /// Calls the Win32 <c>PlaySoundW</c> API directly to avoid the indirect dependency on
-/// <c>System.Windows.Extensions</c> (not part of net10.0-windows by default) and stay fully
+/// <c>System.Windows.Extensions</c> (not part of net11.0-windows by default) and stay fully
 /// AOT-safe.
 /// </summary>
 [SupportedOSPlatform("windows")]

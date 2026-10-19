@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace DiskSpaceTracker.Helpers;
 
@@ -10,16 +9,9 @@ namespace DiskSpaceTracker.Helpers;
 /// (switch to GB above 1000 MB) and the "expand to lower units" behavior used by the report
 /// generator.
 /// </summary>
-public static partial class UnitFormatter
+public static class UnitFormatter
 {
-    [GeneratedRegex(@"^\s*([+-]?[0-9]+(?:[.,][0-9]+)?)\s*([KMG]?B)\s*$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex ValueWithUnitRegex();
-
     private const double Kilo = 1024d;
-
-    /// <summary>Bytes order used for the report expander: GB / MB / KB / B.</summary>
-    private static readonly string[] ExpansionUnits = ["GB", "MB", "KB", "B"];
 
     /// <summary>Display a value given in MB, switching to GB if the absolute amount exceeds 1000 MB.</summary>
     public static string FormatFromMb(double mb)
@@ -34,9 +26,14 @@ public static partial class UnitFormatter
 
     /// <summary>Format a number with up to 2 decimals, dropping trailing zeros, invariant culture.</summary>
     public static string Format(double value)
+    {
         // Round once, then format with "0.##" (which already drops the decimals for whole numbers
-        // and trailing zeros) — no second rounding pass, no truncate/compare dance.
-        => Math.Round(value, 2).ToString("0.##", CultureInfo.InvariantCulture);
+        // and trailing zeros) — no second rounding pass, no truncate/compare dance. A small negative
+        // value rounds to -0, which "0.##" would write "-0".
+        var rounded = Math.Round(value, 2);
+        if (rounded == 0d) rounded = 0d;
+        return rounded.ToString("0.##", CultureInfo.InvariantCulture);
+    }
 
     /// <summary>
     /// Format a converted value in PLAIN decimal notation (never scientific), trimming trailing
@@ -111,34 +108,19 @@ public static partial class UnitFormatter
     };
 
     /// <summary>
-    /// Expand a "X UNIT" string into "X UNIT / Y UNIT / ..." through the lower units (GB → MB → KB → B).
-    /// Used by the report generator. Returns the input as-is if it can't be parsed or the value is zero.
+    /// A value in MB as the window shows it (MB, or GB above 1000 MB), followed by the same value in
+    /// every lower unit, computed from the MB value itself: "1.5 GB / 1530.9 MB / 1567641.6 KB /
+    /// 1605264998 B". Bytes are whole. Used by the report; empty when there is no value.
     /// </summary>
-    public static string Expand(string? text)
+    public static string ExpandFromMb(double? mb)
     {
-        if (string.IsNullOrWhiteSpace(text)) return text ?? string.Empty;
-        var match = ValueWithUnitRegex().Match(text);
-        if (!match.Success) return text.Trim();
+        if (mb is not { } value) return string.Empty;
+        if (Math.Round(value, 2) == 0d) return "0 MB";
 
-        var rawNumber = match.Groups[1].Value;
-        var unit = match.Groups[2].Value.ToUpperInvariant();
-
-        var normalized = rawNumber.Replace(',', '.').Replace(" ", string.Empty);
-        if (!double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-            return text.Trim();
-
-        if (value == 0d) return $"{rawNumber.Trim()} {unit}";
-
-        var idx = Array.IndexOf(ExpansionUnits, unit);
-        if (idx < 0) return $"{rawNumber.Trim()} {unit}";
-
-        var inBytes = ToBytes(value, unit);
-        var parts = new List<string>(4) { $"{rawNumber.Trim()} {unit}" };
-        for (int i = idx + 1; i < ExpansionUnits.Length; i++)
-        {
-            var converted = FromBytes(inBytes, ExpansionUnits[i]);
-            parts.Add($"{Format(converted)} {ExpansionUnits[i]}");
-        }
+        var parts = new List<string>(4) { FormatFromMb(value) };
+        if (Math.Abs(value) > 1000d) parts.Add($"{Format(value)} MB");
+        parts.Add($"{Format(value * Kilo)} KB");
+        parts.Add($"{Format(Math.Round(value * Kilo * Kilo))} B");
         return string.Join(" / ", parts);
     }
 

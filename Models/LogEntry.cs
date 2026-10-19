@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace DiskSpaceTracker.Models;
 
@@ -12,6 +13,7 @@ public sealed record LogEntry(
     string Message,
     DriveSnapshot? Snapshot = null)
 {
-    /// <summary>"HH:mm:ss" form used for display in the grid.</summary>
-    public string TimeText => Timestamp.ToString("HH:mm:ss");
+    /// <summary>"HH:mm:ss" form used for display in the grid and the report (invariant: in a custom
+    /// format ':' is the culture's time separator, a '.' in some regions).</summary>
+    public string TimeText => Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 }

@@ -9,8 +9,9 @@ namespace DiskSpaceTracker.Services;
 
 /// <summary>
 /// JSON-on-disk preset persistence using a source-generated <see cref="JsonSerializerContext"/>.
-/// The file lives next to the executable as <c>presets.json</c>. Read failures degrade
-/// gracefully into an empty container so a corrupt file never crashes startup.
+/// The file lives next to the executable as <c>presets.json</c>. A missing file is an empty list; a
+/// file that is not valid JSON is set aside, so a corrupt file never crashes startup; a file that
+/// cannot be read makes <see cref="Load"/> throw, so nothing is saved over the presets it holds.
 /// </summary>
 public sealed class JsonPresetStore : IPresetStore
 {
@@ -26,17 +27,30 @@ public sealed class JsonPresetStore : IPresetStore
 
     public PresetData Load()
     {
+        if (!File.Exists(_path)) return new PresetData();
         try
         {
-            if (!File.Exists(_path)) return new PresetData();
-            using var stream = File.OpenRead(_path);
-            var data = JsonSerializer.Deserialize(stream, PresetJsonContext.Default.PresetData);
-            return data ?? new PresetData();
+            PresetData? data;
+            using (var stream = File.OpenRead(_path))
+                data = JsonSerializer.Deserialize(stream, PresetJsonContext.Default.PresetData);
+            return (data ?? new PresetData()).WithoutNullEntries();
         }
-        catch (Exception ex)
+        catch (JsonException ex)
         {
-            _logger.LogWarning(ex, "Failed to load presets from {Path}", _path);
+            // Not valid JSON (a hand edit gone wrong): set it aside as presets.json.invalid (or
+            // .invalid2, .invalid3… when an earlier one is there), so the next save does not
+            // overwrite the only copy of those presets.
+            _logger.LogWarning(ex, "Invalid presets file {Path}", _path);
+            var aside = _path + ".invalid";
+            for (var n = 2; File.Exists(aside); n++) aside = $"{_path}.invalid{n}";
+            try { File.Move(_path, aside); }
+            catch (Exception moveEx) { _logger.LogWarning(moveEx, "Could not set {Path} aside", _path); }
             return new PresetData();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Cannot read {Path}", _path);
+            throw;
         }
     }
 

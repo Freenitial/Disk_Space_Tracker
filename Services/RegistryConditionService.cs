@@ -67,12 +67,19 @@ public sealed class RegistryConditionService : IRegistryConditionService
 
     private static bool TryParseKey(string key, out RegistryHive hive, out string subPath)
     {
+        // '/' is kept: it is an ordinary character in key names ("Content Type\text/html"). A path
+        // written with '/' alone ("HKLM/SOFTWARE/Microsoft") finds no hive that way: it is read with '\'.
+        var expanded = Environment.ExpandEnvironmentVariables(key.Trim().Trim('"', '\''));
+        return TrySplitKey(expanded, out hive, out subPath)
+            || (expanded.Contains('/') && TrySplitKey(expanded.Replace('/', '\\'), out hive, out subPath));
+    }
+
+    private static bool TrySplitKey(string expanded, out RegistryHive hive, out string subPath)
+    {
         hive = default;
         subPath = string.Empty;
 
-        var expanded = Environment.ExpandEnvironmentVariables(key.Trim().Trim('"', '\'').Replace('/', '\\'))
-            .TrimEnd('\\');
-        var parts = expanded.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        var parts = expanded.TrimEnd('\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return false;
 
         int hiveIdx = -1;
@@ -96,7 +103,7 @@ public sealed class RegistryConditionService : IRegistryConditionService
     {
         if (value is null) return string.Empty;
         var v = value.Trim();
-        return (v == "(Default)" || v == "@") ? string.Empty : v;
+        return (string.Equals(v, "(Default)", StringComparison.OrdinalIgnoreCase) || v == "@") ? string.Empty : v;
     }
 
     private static bool TestInProcessView(RegistryHive hive, string subPath, bool hasValue, string valueName, bool hasData, string dataPattern)
@@ -315,6 +322,9 @@ public sealed class RegistryConditionService : IRegistryConditionService
         null => string.Empty,
         byte[] bytes => BitConverter.ToString(bytes),
         string[] strings => string.Join(',', strings),
+        // Numbers (DWORD as int, QWORD as long) in the invariant culture: a typed "-1" must match
+        // whatever the user's regional settings write as a minus sign.
+        IFormattable number => number.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
         _ => value.ToString() ?? string.Empty,
     };
 }

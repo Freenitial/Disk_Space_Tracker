@@ -13,6 +13,7 @@ A compact Windows GUI to **track free disk space in real time**, show deltas (ad
 * 🧰 **Automation mode** with triggers (**Start / Pause / Resume / Reset**) under conditions.
 * 💼 **Presets**: save/load complete automation configurations from JSON.
 * 🧾 **Logs & Report**: sidebar log grid + report window you can copy.
+* 📚 **Built-in documentation** in English and French: the **?** button or **F1**.
 
 ---
 
@@ -20,11 +21,11 @@ A compact Windows GUI to **track free disk space in real time**, show deltas (ad
 
 **Basic mode**:
 
-<img width="535" height="275" alt="image" src="https://github.com/user-attachments/assets/71f55080-6c99-4269-b830-c54b20a81e39" />
+<img width="535" height="275" alt="Disk Space Tracker, basic mode" src="docs/screenshot-main.png" />
 
 **Auto mode**:
 
-<img width="835" height="531" alt="image" src="https://github.com/user-attachments/assets/71fe5de9-e166-4644-a1cb-dc16f0cf400a" />
+<img width="835" height="531" alt="Disk Space Tracker, Auto panel and logs" src="docs/screenshot-auto.png" />
 
 ---
 
@@ -44,7 +45,7 @@ Each **Trigger** below can be armed and validated by **All** or **Any** of its c
 ### Conditions (per trigger)
 
 * ⌛ **Wait time**: count down HH:MM:SS before the trigger can fire (shows an inline countdown).
-* ▶️ **Execute, then wait closing**: runs an EXE/BAT/CMD/PS1/MSI or raw command (cmd /c ...).
+* ▶️ **Execute, then wait closing**: runs an EXE, BAT/CMD, PS1, MSI, shortcut or any command line, then waits for it to exit.
 * 📄 **File exist**: path (supports wildcards).
 * 🔒 **File locked**: path (supports wildcards).
 * 🧠 **Process exist**: by name (wildcards allowed) or PID.
@@ -52,12 +53,12 @@ Each **Trigger** below can be armed and validated by **All** or **Any** of its c
 * 📝 **Text file**: select line(s) by number/range/negative index (`-1` last line, `5:10`, `any`) and compare:
 
   * `=` equal, `!=` not equal, `*` contains, `!*` not contains, `starts`, `ends` (case-insensitive).
-  * Optimized tail reader for UTF-8/ANSI when targeting last lines.
+  * Reads UTF-8 and UTF-16 text; when only last lines are targeted, just the end of a UTF-8 file is read.
 
 ### After-actions
 
 * 🔁 **Loop**: re-arm trigger automatically (good for periodic checks).
-* 🔔 **Beep**: play a notification sound.
+* 🔔 **Bip**: play a notification sound.
 * ♻️ **Restart (Reset only)**: auto-start tracking again right after Reset.
 
 ---
@@ -65,16 +66,16 @@ Each **Trigger** below can be armed and validated by **All** or **Any** of its c
 ## 💾 Presets
 
 * Click the **“Presets”** dropdown (top-right in Auto).
-* **Save as…** stores the full Auto state (triggers, conditions, After-actions) as JSON in
+* **Save current...** stores the full Auto state (triggers, conditions, After-actions) as JSON in
   `presets.json` next to the executable.
-* **Apply** a preset to instantly restore your automation layout.
-* **Delete** a preset by clicking the small **X** zone on the right edge of a dropdown item.
+* **Click a preset** to instantly restore your automation layout.
+* **Delete** a preset: hover it and click the **✕** that appears on its right edge.
 
 ---
 
 ## 📦 Installation
 
-No installation required — it is a single self-contained file (no .NET runtime needed).
+No installation required — it is a single self-contained file (no .NET runtime needed), signed by Leo Antonin Gillet.
 
 **➡️ [Download Disk_Space_Tracker.exe](https://github.com/Freenitial/Disk_Space_Tracker/releases/latest/download/Disk_Space_Tracker.exe)**
 
@@ -99,14 +100,23 @@ yourself, see **[BUILD.md](https://github.com/Freenitial/Disk_Space_Tracker/blob
 
 ---
 
+## 📚 Documentation
+
+The **?** button of the title bar (or **F1**) opens the full documentation in your browser, in English
+or French: a guide, then a technical reference that describes every mechanism (sampling, conditions,
+automation engine, files written, security). It ships inside the executable and works offline; its
+source is [docs/help.html](docs/help.html).
+
+---
+
 ## 🧰 Requirements
 
-* Windows 10/11
+* Windows 10 (1809 or later) or 11, 64-bit
 * For disk speed: **Performance Counters** (LogicalDisk) must be enabled.
 
 ---
 
 ## ⚠️ Notes & Limitations
 
-* The **Max** checkboxes next to “Added” and “Deleted” let you track peaks while **ignoring** movement in the opposite direction.
+* The **Max** checkboxes next to “Added” and “Deleted” (ticked by default) keep the **peak** of the session; untick one to see the current value instead.
 * Registry checks compare **strings** (byte arrays shown as hex, multi-strings joined by commas).

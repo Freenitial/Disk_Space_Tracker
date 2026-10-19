@@ -44,39 +44,43 @@ public sealed class FileSystemConditionService : IFileSystemConditionService
     public bool TestLocked(string path, bool shouldBeUsed, int retries = 1, int retryDelayMs = 100)
     {
         var norm = PathNormalizer.Normalize(path);
+        // No path, no file: none is in use (as File exist reads an empty path: nothing exists).
+        if (norm.Length == 0) return !shouldBeUsed;
 
         if (!PathNormalizer.HasWildcard(norm))
         {
-            var locked = IsFileLocked(norm, retries, retryDelayMs);
-            return locked == shouldBeUsed;
+            // Unknown (the file could not be examined): neither "in use" nor "not in use" is true.
+            return IsFileLocked(norm, retries, retryDelayMs) is { } locked && locked == shouldBeUsed;
         }
 
         var dir = Path.GetDirectoryName(norm);
         var leaf = Path.GetFileName(norm);
         if (string.IsNullOrEmpty(dir)) dir = ".";
 
+        var unknown = false;
         try
         {
             foreach (var match in Directory.EnumerateFiles(dir, leaf, SearchOption.TopDirectoryOnly))
             {
-                var locked = IsFileLocked(PathNormalizer.Normalize(match), retries, retryDelayMs);
-                if (shouldBeUsed)
+                switch (IsFileLocked(match, retries, retryDelayMs))
                 {
-                    if (locked) return true;
-                }
-                else
-                {
-                    if (locked) return false;
+                    case true: return shouldBeUsed;   // one in use: ✓ true, ✗ false
+                    case null: unknown = true; break;
                 }
             }
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // No folder, no file: none is in use (as for a single missing file).
+            return !shouldBeUsed;
         }
         catch
         {
             return false;
         }
 
-        // Reached the end of the enumeration without finding a contradicting match.
-        return !shouldBeUsed;
+        // No match in use: ✗ is true, unless a match could not be examined.
+        return !shouldBeUsed && !unknown;
     }
 
     private static bool HasMatch(string normPattern, bool checkFiles, bool checkDirs)
@@ -106,44 +110,55 @@ public sealed class FileSystemConditionService : IFileSystemConditionService
         return false;
     }
 
-    private static bool IsFileLocked(string path, int retries, int retryDelayMs)
+    /// <summary>
+    /// True when another program holds the file open: opening it with no sharing then fails with a
+    /// sharing (or lock) violation. Read-write access first; when write access is refused (read-only
+    /// attribute, ACL), read access, which detects another program's handle just as well, so a
+    /// read-only file nobody uses is not taken for one in use. A missing file is not in use. Null
+    /// (unknown) when the file cannot be examined at all: not even readable, a folder, an invalid
+    /// name, a drive or network error. The probe's own handle is closed at once.
+    /// </summary>
+    private static bool? IsFileLocked(string path, int retries, int retryDelayMs)
     {
-        for (int attempt = 0; attempt <= retries; attempt++)
+        // A folder (with or without a trailing '\') is not a file: unknown.
+        if (Directory.Exists(path)) return null;
+
+        for (int attempt = 0; ; attempt++)
         {
-            try
+            var probe = OpenExclusively(path, FileAccess.ReadWrite);
+            if (probe == Probe.Denied) probe = OpenExclusively(path, FileAccess.Read);
+            switch (probe)
             {
-                using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                return false;
-            }
-            catch (FileNotFoundException) { return false; }
-            catch (DirectoryNotFoundException) { return false; }
-            catch (UnauthorizedAccessException)
-            {
-                try
-                {
-                    var attr = File.GetAttributes(path);
-                    if ((attr & FileAttributes.Directory) != 0) return false;
-                }
-                catch
-                {
-                    // ignore
-                }
-                return true;
-            }
-            catch (IOException)
-            {
-                if (attempt < retries)
-                {
+                case Probe.InUse when attempt < retries:
                     Thread.Sleep(retryDelayMs);
                     continue;
-                }
-                return true;
-            }
-            catch
-            {
-                return false;
+                case Probe.InUse:
+                    return true;
+                case Probe.Free:
+                case Probe.Missing:
+                    return false;
+                default:
+                    return null;
             }
         }
-        return false;
+    }
+
+    private enum Probe { Free, InUse, Missing, Denied, Unknown }
+
+    private const int ErrorSharingViolation = 32;
+    private const int ErrorLockViolation = 33;
+
+    private static Probe OpenExclusively(string path, FileAccess access)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, access, FileShare.None);
+            return Probe.Free;
+        }
+        catch (FileNotFoundException) { return Probe.Missing; }
+        catch (DirectoryNotFoundException) { return Probe.Missing; }
+        catch (UnauthorizedAccessException) { return Probe.Denied; }
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) is ErrorSharingViolation or ErrorLockViolation) { return Probe.InUse; }
+        catch { return Probe.Unknown; }
     }
 }

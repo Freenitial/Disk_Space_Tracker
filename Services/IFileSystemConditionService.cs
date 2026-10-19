@@ -14,8 +14,9 @@ public interface IFileSystemConditionService
     bool TestExistence(string path, bool shouldExist, bool fileOnly = false, bool directoryOnly = false);
 
     /// <summary>
-    /// Check whether the file is locked (open with no shared access). Returns
-    /// <paramref name="shouldBeUsed"/> ⇔ locked.
+    /// Check whether the file is in use (another program has it open, so it cannot be opened without
+    /// sharing). Returns <paramref name="shouldBeUsed"/> ⇔ in use; false either way when the file
+    /// cannot be examined. With a wildcard: in use when any match is, not in use when none is.
     /// </summary>
     bool TestLocked(string path, bool shouldBeUsed, int retries = 1, int retryDelayMs = 100);
 }

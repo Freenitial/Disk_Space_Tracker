@@ -6,10 +6,12 @@ namespace DiskSpaceTracker.Json;
 /// <summary>
 /// Source-generated <see cref="JsonSerializerContext"/> for preset persistence. Strict typing
 /// keeps the entire serializer path AOT-safe — no reflection, no <c>JsonObject</c>, no dynamic
-/// shapes. Indentation is enabled so the file is human-friendly when inspected on disk.
+/// shapes. Indentation is enabled so the file is human-friendly when inspected on disk, and property
+/// names are read without regard to case, so a hand-edited file still loads.
 /// </summary>
 [JsonSourceGenerationOptions(
     WriteIndented = true,
+    PropertyNameCaseInsensitive = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(PresetData))]

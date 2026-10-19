@@ -37,21 +37,43 @@ public sealed partial class PresetSelectorViewModel : ViewModelBase
         Reload();
     }
 
-    /// <summary>Refresh the preset list from disk.</summary>
+    /// <summary>
+    /// Refresh the preset list from disk. A file that cannot be read gives an empty list (the store
+    /// logs why); applying, saving or deleting a preset reads it again and tells the user.
+    /// </summary>
     public void Reload()
     {
         PresetNames.Clear();
-        var data = _store.Load();
+        PresetData data;
+        try { data = _store.Load(); }
+        catch (Exception) { return; }
         foreach (var name in data.Items.Keys.OrderBy(static n => n, StringComparer.OrdinalIgnoreCase))
             PresetNames.Add(name);
     }
 
+    /// <summary>
+    /// Read the presets; when the file cannot be read, say so and give null (saving over it would lose
+    /// the presets it holds).
+    /// </summary>
+    private async Task<PresetData?> LoadOrTellAsync(string failure)
+    {
+        try
+        {
+            return _store.Load();
+        }
+        catch (Exception ex)
+        {
+            await _dialogs.ShowMessageAsync("Presets", $"{failure}: presets.json could not be read ({ex.Message})");
+            return null;
+        }
+    }
+
     /// <summary>Apply a named preset to the live panel.</summary>
     [RelayCommand]
-    public void Apply(string? name)
+    public async Task ApplyAsync(string? name)
     {
         if (_panel is null || string.IsNullOrEmpty(name)) return;
-        var data = _store.Load();
+        if (await LoadOrTellAsync($"Preset '{name}' could not be applied") is not { } data) return;
         if (!data.Items.TryGetValue(name, out var entry)) return;
         ApplyEntry(_panel, entry);
     }
@@ -65,7 +87,7 @@ public sealed partial class PresetSelectorViewModel : ViewModelBase
         var name = await _dialogs.PromptTextAsync("Save preset", "Choose a title");
         if (string.IsNullOrWhiteSpace(name)) return;
 
-        var data = _store.Load();
+        if (await LoadOrTellAsync($"Preset '{name}' could not be saved") is not { } data) return;
         if (data.Items.ContainsKey(name))
         {
             var overwrite = await _dialogs.ConfirmAsync("Confirm", $"Preset '{name}' already exists. Overwrite?");
@@ -73,7 +95,7 @@ public sealed partial class PresetSelectorViewModel : ViewModelBase
         }
 
         data.Items[name] = SnapshotEntry(_panel);
-        _store.Save(data);
+        await SaveAsync(data, $"Preset '{name}' could not be saved");
         Reload();
     }
 
@@ -84,10 +106,26 @@ public sealed partial class PresetSelectorViewModel : ViewModelBase
         if (string.IsNullOrEmpty(name)) return;
         var ok = await _dialogs.ConfirmAsync("Confirm", $"Delete preset '{name}'?");
         if (!ok) return;
-        var data = _store.Load();
+        if (await LoadOrTellAsync($"Preset '{name}' could not be deleted") is not { } data) return;
         data.Items.Remove(name);
-        _store.Save(data);
+        await SaveAsync(data, $"Preset '{name}' could not be deleted");
         Reload();
+    }
+
+    /// <summary>
+    /// Write the presets, telling the user when that fails (presets.json sits next to the executable,
+    /// which may be in a read-only folder) instead of letting the exception end the application.
+    /// </summary>
+    private async Task SaveAsync(PresetData data, string failure)
+    {
+        try
+        {
+            _store.Save(data);
+        }
+        catch (Exception ex)
+        {
+            await _dialogs.ShowMessageAsync("Presets", $"{failure}: {ex.Message}");
+        }
     }
 
     private static PresetEntry SnapshotEntry(AutomationPanelViewModel panel)
@@ -211,6 +249,13 @@ public sealed partial class PresetSelectorViewModel : ViewModelBase
             tab.Conditions.TextFile.Content = t.Conditions.TextFile.Content;
             tab.Conditions.TextFile.LineNumber = t.Conditions.TextFile.LineNumber;
             tab.Conditions.TextFile.Comparison = t.Conditions.TextFile.Comparison;
+        }
+
+        // Every trigger the preset arms starts afresh, one that was armed already too (its wait, its
+        // latch, a finished command): the switches were set before the fields they check.
+        foreach (var tab in panel.Tabs)
+        {
+            if (tab.IsActive) tab.Rearm();
         }
     }
 }

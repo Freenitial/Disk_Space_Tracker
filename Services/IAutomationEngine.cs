@@ -23,14 +23,14 @@ public interface IAutomationEngine
     /// <summary>Stop the timer.</summary>
     void Stop();
 
-    /// <summary>Number of currently active triggers (used by the badge in the Auto panel).</summary>
-    int ActiveTriggerCount { get; }
-
-    /// <summary>True when the engine timer is running.</summary>
-    bool IsRunning { get; }
-
     /// <summary>Notify the engine that the toggled state of a trigger may have changed.</summary>
     void OnTriggerToggled(AutomationTriggerKind kind);
+
+    /// <summary>
+    /// Notify the engine that the run state changed: the triggers whose state gate closed start afresh
+    /// when it opens again.
+    /// </summary>
+    void OnRunStateChanged(RunState state);
 
     /// <summary>
     /// Clear all transient "Execute" runtime states on every trigger. Invoked from the manual

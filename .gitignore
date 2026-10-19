@@ -23,3 +23,6 @@ _ReSharper*/
 Thumbs.db
 ehthumbs.db
 .DS_Store
+
+# build.cmd output (signed by sign.cmd)
+build/

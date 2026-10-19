@@ -37,11 +37,16 @@ public class PathNormalizerTests
         expanded.Should().EndWith(@"\x");
     }
 
-    [Fact]
-    public void Normalize_LongPath_GetsPrefix()
+    // No "\\?\" prefix on long paths: .NET handles them, and the prefix would break network paths
+    // and ".." segments (and its "?" would read as a wildcard).
+    [Theory]
+    [InlineData(@"C:\")]
+    [InlineData(@"\\server\share\")]
+    public void Normalize_LongPath_IsLeftAsIs(string root)
     {
-        var longPath = @"C:\" + new string('a', 300);
-        PathNormalizer.Normalize(longPath).Should().StartWith(@"\\?\C:\");
+        var longPath = root + new string('a', 300);
+        PathNormalizer.Normalize(longPath).Should().Be(longPath);
+        PathNormalizer.HasWildcard(PathNormalizer.Normalize(longPath)).Should().BeFalse();
     }
 
     [Theory]

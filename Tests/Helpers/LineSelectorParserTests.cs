@@ -86,6 +86,28 @@ public class LineSelectorParserTests
     public void Parse_ZeroEnd_BehavesLikeOpenPositive() =>
         LineSelectorParser.Parse("5:0").PosRanges.Should().Contain((5, int.MaxValue));
 
+    // A form that cannot be read selects nothing and makes the selector invalid (the condition is then
+    // false, rather than "no selected line matches" making != and !* true).
+    [Theory]
+    [InlineData("5-10")]
+    [InlineData("0")]
+    [InlineData("word")]
+    [InlineData(",")]
+    [InlineData(" ; , ")]
+    [InlineData("99999999999")]
+    [InlineData("-2000000")]
+    public void Parse_UnreadableForms_AreInvalid(string spec) =>
+        LineSelectorParser.Parse(spec).IsValid.Should().BeFalse();
+
+    // "any" among other selectors selects every line.
+    [Fact]
+    public void Parse_AnyAmongOthers_SelectsEveryLine()
+    {
+        var s = LineSelectorParser.Parse("any, 1");
+        s.IsValid.Should().BeTrue();
+        s.MatchAny.Should().BeTrue();
+    }
+
     [Fact]
     public void Parse_BothZero_YieldsNothing()
     {

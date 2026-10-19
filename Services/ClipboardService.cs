@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input.Platform;
+using Microsoft.Extensions.Logging;
 
 namespace DiskSpaceTracker.Services;
 
@@ -14,13 +15,26 @@ namespace DiskSpaceTracker.Services;
 /// </summary>
 public sealed class ClipboardService : IClipboardService
 {
+    private readonly ILogger<ClipboardService> _logger;
+
+    public ClipboardService(ILogger<ClipboardService> logger) => _logger = logger;
+
     public async Task SetTextAsync(string text)
     {
         var clipboard = ResolveClipboard();
         if (clipboard is null) return;
-        // No ConfigureAwait(false): the clipboard is UI-thread-affine, so the continuation must
-        // stay on the captured (UI) synchronization context.
-        await clipboard.SetTextAsync(text);
+        try
+        {
+            // No ConfigureAwait(false): the clipboard is UI-thread-affine, so the continuation must
+            // stay on the captured (UI) synchronization context.
+            await clipboard.SetTextAsync(text);
+        }
+        catch (Exception ex)
+        {
+            // Another program holding the clipboard makes Avalonia give up after a few attempts: a
+            // copy that fails must not end the application (the copy commands are async void).
+            _logger.LogWarning(ex, "Copy to the clipboard failed");
+        }
     }
 
     private static IClipboard? ResolveClipboard()

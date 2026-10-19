@@ -43,4 +43,7 @@ public sealed partial class AutomationTabViewModel : ViewModelBase
     public partial bool AllConditions { get; set; } = true;
 
     partial void OnIsActiveChanged(bool value) => _engine.OnTriggerToggled(Kind);
+
+    /// <summary>Start an armed trigger afresh, as arming it does (a preset applied over it).</summary>
+    public void Rearm() => _engine.OnTriggerToggled(Kind);
 }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DiskSpaceTracker.Models.Presets;
 
@@ -9,14 +10,30 @@ namespace DiskSpaceTracker.Models.Presets;
 /// </summary>
 public sealed class PresetData
 {
-    public Dictionary<string, PresetEntry> Items { get; set; } = new();
+    public Dictionary<string, PresetEntry> Items { get; set => field = value ?? new(); } = new();
+
+    /// <summary>
+    /// Drop the entries a hand-edited file left null (<c>"name": null</c>). Every other null becomes
+    /// its property's default through the setters, so a loaded preset never holds a null.
+    /// </summary>
+    public PresetData WithoutNullEntries()
+    {
+        foreach (var name in Items.Where(static p => p.Value is null).Select(static p => p.Key).ToList())
+            Items.Remove(name);
+        foreach (var entry in Items.Values)
+        {
+            foreach (var tab in entry.Tabs.Where(static p => p.Value is null).Select(static p => p.Key).ToList())
+                entry.Tabs.Remove(tab);
+        }
+        return this;
+    }
 }
 
 /// <summary>One preset entry: master toggles plus per-tab settings.</summary>
 public sealed class PresetEntry
 {
-    public PresetTriggerToggles Toggles { get; set; } = new();
-    public Dictionary<string, PresetTabData> Tabs { get; set; } = new();
+    public PresetTriggerToggles Toggles { get; set => field = value ?? new(); } = new();
+    public Dictionary<string, PresetTabData> Tabs { get; set => field = value ?? new(); } = new();
 }
 
 /// <summary>State of the four "Auto-Trigger" master switches at save time.</summary>
@@ -32,8 +49,8 @@ public sealed class PresetTriggerToggles
 public sealed class PresetTabData
 {
     public bool AllConditions { get; set; } = true;
-    public PresetAfterActions After { get; set; } = new();
-    public PresetConditions Conditions { get; set; } = new();
+    public PresetAfterActions After { get; set => field = value ?? new(); } = new();
+    public PresetConditions Conditions { get; set => field = value ?? new(); } = new();
 }
 
 public sealed class PresetAfterActions
@@ -45,62 +62,62 @@ public sealed class PresetAfterActions
 
 public sealed class PresetConditions
 {
-    public PresetWaitTime WaitTime { get; set; } = new();
-    public PresetExecute Execute { get; set; } = new();
-    public PresetFileExist FileExist { get; set; } = new();
-    public PresetFileLocked FileLocked { get; set; } = new();
-    public PresetProcessExist ProcessExist { get; set; } = new();
-    public PresetRegEntry RegEntry { get; set; } = new();
-    public PresetTextFile TextFile { get; set; } = new();
+    public PresetWaitTime WaitTime { get; set => field = value ?? new(); } = new();
+    public PresetExecute Execute { get; set => field = value ?? new(); } = new();
+    public PresetFileExist FileExist { get; set => field = value ?? new(); } = new();
+    public PresetFileLocked FileLocked { get; set => field = value ?? new(); } = new();
+    public PresetProcessExist ProcessExist { get; set => field = value ?? new(); } = new();
+    public PresetRegEntry RegEntry { get; set => field = value ?? new(); } = new();
+    public PresetTextFile TextFile { get; set => field = value ?? new(); } = new();
 }
 
 public sealed class PresetWaitTime
 {
     public bool Enabled { get; set; }
-    public string Time { get; set; } = string.Empty;
+    public string Time { get; set => field = value ?? string.Empty; } = string.Empty;
 }
 
 public sealed class PresetExecute
 {
     public bool Enabled { get; set; }
-    public string Path { get; set; } = string.Empty;
+    public string Path { get; set => field = value ?? string.Empty; } = string.Empty;
 }
 
 public sealed class PresetFileExist
 {
     public bool Enabled { get; set; }
     public bool ShouldExist { get; set; } = true;
-    public string Path { get; set; } = string.Empty;
+    public string Path { get; set => field = value ?? string.Empty; } = string.Empty;
 }
 
 public sealed class PresetFileLocked
 {
     public bool Enabled { get; set; }
     public bool ShouldBeUsed { get; set; } = true;
-    public string Path { get; set; } = string.Empty;
+    public string Path { get; set => field = value ?? string.Empty; } = string.Empty;
 }
 
 public sealed class PresetProcessExist
 {
     public bool Enabled { get; set; }
     public bool ShouldExist { get; set; } = true;
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; set => field = value ?? string.Empty; } = string.Empty;
 }
 
 public sealed class PresetRegEntry
 {
     public bool Enabled { get; set; }
     public bool ShouldExist { get; set; } = true;
-    public string Key { get; set; } = string.Empty;
-    public string Value { get; set; } = string.Empty;
-    public string Data { get; set; } = string.Empty;
+    public string Key { get; set => field = value ?? string.Empty; } = string.Empty;
+    public string Value { get; set => field = value ?? string.Empty; } = string.Empty;
+    public string Data { get; set => field = value ?? string.Empty; } = string.Empty;
 }
 
 public sealed class PresetTextFile
 {
     public bool Enabled { get; set; }
-    public string Path { get; set; } = string.Empty;
-    public string Content { get; set; } = string.Empty;
-    public string LineNumber { get; set; } = string.Empty;
+    public string Path { get; set => field = value ?? string.Empty; } = string.Empty;
+    public string Content { get; set => field = value ?? string.Empty; } = string.Empty;
+    public string LineNumber { get; set => field = value ?? string.Empty; } = string.Empty;
     public ComparisonOperator Comparison { get; set; } = ComparisonOperator.Equal;
 }
