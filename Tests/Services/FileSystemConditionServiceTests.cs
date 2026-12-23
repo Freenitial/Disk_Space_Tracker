@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using DiskSpaceTracker.Services;
 using FluentAssertions;
 using Xunit;
@@ -57,8 +55,8 @@ public sealed class FileSystemConditionServiceTests : IDisposable
     public void Locked_FileNobodyUses_IsFree()
     {
         var file = NewFile("free.txt");
-        _sut.TestLocked(file, shouldBeUsed: true, retries: 0).Should().BeFalse();
-        _sut.TestLocked(file, shouldBeUsed: false, retries: 0).Should().BeTrue();
+        _sut.TestLocked(file, shouldBeUsed: true).Should().BeFalse();
+        _sut.TestLocked(file, shouldBeUsed: false).Should().BeTrue();
     }
 
     // Another handle, even one that shares read and write, makes the exclusive open fail.
@@ -67,7 +65,24 @@ public sealed class FileSystemConditionServiceTests : IDisposable
     {
         var file = NewFile("held.txt");
         using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        _sut.TestLocked(file, shouldBeUsed: true, retries: 0).Should().BeTrue();
+        _sut.TestLocked(file, shouldBeUsed: true).Should().BeTrue();
+    }
+
+    // What Analyze text file reads is not in use by another program: the end of the reading is waited for. Another
+    // file is not held up meanwhile.
+    [Fact]
+    public async Task Locked_FileBeingReadHere_IsLookedAtAfterwards()
+    {
+        var (file, other) = (NewFile("read here.txt"), NewFile("other.txt"));
+        Task<bool> look;
+        using (FileTurns.Take(file, alone: false))
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            look = Task.Run(() => _sut.TestLocked(file, shouldBeUsed: false));
+            _sut.TestLocked(other, shouldBeUsed: false).Should().BeTrue();
+            (await Task.WhenAny(look, Task.Delay(200))).Should().NotBe(look);
+        }
+        (await look).Should().BeTrue();
     }
 
     // Write access is refused on a read-only file: that alone must not count as "in use".
@@ -76,7 +91,7 @@ public sealed class FileSystemConditionServiceTests : IDisposable
     {
         var file = NewFile("readonly.txt");
         File.SetAttributes(file, FileAttributes.ReadOnly);
-        _sut.TestLocked(file, shouldBeUsed: true, retries: 0).Should().BeFalse();
+        _sut.TestLocked(file, shouldBeUsed: true).Should().BeFalse();
     }
 
     [Fact]
@@ -85,7 +100,7 @@ public sealed class FileSystemConditionServiceTests : IDisposable
         var file = NewFile("readonly held.txt");
         File.SetAttributes(file, FileAttributes.ReadOnly);
         using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        _sut.TestLocked(file, shouldBeUsed: true, retries: 0).Should().BeTrue();
+        _sut.TestLocked(file, shouldBeUsed: true).Should().BeTrue();
     }
 
     // A running program is mapped without any handle on its file: Windows says which processes use
@@ -112,14 +127,14 @@ public sealed class FileSystemConditionServiceTests : IDisposable
         })!;
         try
         {
-            _sut.TestLocked(exe, shouldBeUsed: true, retries: 0).Should().BeTrue();
+            _sut.TestLocked(exe, shouldBeUsed: true).Should().BeTrue();
         }
         finally
         {
             running.Kill();
             running.WaitForExit();
         }
-        _sut.TestLocked(exe, shouldBeUsed: false, retries: 0).Should().BeTrue();
+        _sut.TestLocked(exe, shouldBeUsed: false).Should().BeTrue();
     }
 
     // On a network share, a program running on the server that holds the share: Windows lists no
@@ -140,14 +155,14 @@ public sealed class FileSystemConditionServiceTests : IDisposable
         })!;
         try
         {
-            _sut.TestLocked(unc, shouldBeUsed: true, retries: 0).Should().BeTrue();
+            _sut.TestLocked(unc, shouldBeUsed: true).Should().BeTrue();
         }
         finally
         {
             running.Kill();
             running.WaitForExit();
         }
-        _sut.TestLocked(unc, shouldBeUsed: false, retries: 0).Should().BeTrue();
+        _sut.TestLocked(unc, shouldBeUsed: false).Should().BeTrue();
     }
 
     [Fact]
@@ -156,15 +171,15 @@ public sealed class FileSystemConditionServiceTests : IDisposable
         var exe = Path.Combine(_dir, "readonly.exe");
         File.WriteAllText(exe, "MZ and the rest");
         File.SetAttributes(exe, FileAttributes.ReadOnly);
-        _sut.TestLocked(exe, shouldBeUsed: true, retries: 0).Should().BeFalse();
+        _sut.TestLocked(exe, shouldBeUsed: true).Should().BeFalse();
     }
 
     [Fact]
     public void Locked_MissingFile_IsNotInUse()
     {
         var file = Path.Combine(_dir, "missing.txt");
-        _sut.TestLocked(file, shouldBeUsed: true, retries: 0).Should().BeFalse();
-        _sut.TestLocked(file, shouldBeUsed: false, retries: 0).Should().BeTrue();
+        _sut.TestLocked(file, shouldBeUsed: true).Should().BeFalse();
+        _sut.TestLocked(file, shouldBeUsed: false).Should().BeTrue();
     }
 
     // A wildcard in a folder that does not exist: no file, so none is in use.
@@ -172,8 +187,8 @@ public sealed class FileSystemConditionServiceTests : IDisposable
     public void Locked_WildcardInMissingFolder_IsNotInUse()
     {
         var pattern = Path.Combine(_dir, "missing folder", "*.dat");
-        _sut.TestLocked(pattern, shouldBeUsed: false, retries: 0).Should().BeTrue();
-        _sut.TestLocked(pattern, shouldBeUsed: true, retries: 0).Should().BeFalse();
+        _sut.TestLocked(pattern, shouldBeUsed: false).Should().BeTrue();
+        _sut.TestLocked(pattern, shouldBeUsed: true).Should().BeFalse();
     }
 
     // A path that cannot be examined (an invalid name) is neither in use nor free.
@@ -181,8 +196,8 @@ public sealed class FileSystemConditionServiceTests : IDisposable
     public void Locked_InvalidName_IsUnknown()
     {
         var path = Path.Combine(_dir, "a|b.txt");
-        _sut.TestLocked(path, shouldBeUsed: true, retries: 0).Should().BeFalse();
-        _sut.TestLocked(path, shouldBeUsed: false, retries: 0).Should().BeFalse();
+        _sut.TestLocked(path, shouldBeUsed: true).Should().BeFalse();
+        _sut.TestLocked(path, shouldBeUsed: false).Should().BeFalse();
     }
 
     // A folder is not a file: neither in use nor free, with or without a trailing backslash.
@@ -191,8 +206,8 @@ public sealed class FileSystemConditionServiceTests : IDisposable
     {
         foreach (var path in new[] { _dir, _dir + "\\" })
         {
-            _sut.TestLocked(path, shouldBeUsed: true, retries: 0).Should().BeFalse();
-            _sut.TestLocked(path, shouldBeUsed: false, retries: 0).Should().BeFalse();
+            _sut.TestLocked(path, shouldBeUsed: true).Should().BeFalse();
+            _sut.TestLocked(path, shouldBeUsed: false).Should().BeFalse();
         }
     }
 
@@ -200,8 +215,8 @@ public sealed class FileSystemConditionServiceTests : IDisposable
     [Fact]
     public void Locked_EmptyPath_IsNotInUse()
     {
-        _sut.TestLocked("", shouldBeUsed: true, retries: 0).Should().BeFalse();
-        _sut.TestLocked("  ", shouldBeUsed: false, retries: 0).Should().BeTrue();
+        _sut.TestLocked("", shouldBeUsed: true).Should().BeFalse();
+        _sut.TestLocked("  ", shouldBeUsed: false).Should().BeTrue();
     }
 
     // Wildcards: "in use" when any match is in use; "not in use" only when none is.
@@ -211,11 +226,11 @@ public sealed class FileSystemConditionServiceTests : IDisposable
         NewFile("one.dat");
         var two = NewFile("two.dat");
         var pattern = Path.Combine(_dir, "*.dat");
-        _sut.TestLocked(pattern, shouldBeUsed: true, retries: 0).Should().BeFalse();
-        _sut.TestLocked(pattern, shouldBeUsed: false, retries: 0).Should().BeTrue();
+        _sut.TestLocked(pattern, shouldBeUsed: true).Should().BeFalse();
+        _sut.TestLocked(pattern, shouldBeUsed: false).Should().BeTrue();
 
         using var held = new FileStream(two, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        _sut.TestLocked(pattern, shouldBeUsed: true, retries: 0).Should().BeTrue();
-        _sut.TestLocked(pattern, shouldBeUsed: false, retries: 0).Should().BeFalse();
+        _sut.TestLocked(pattern, shouldBeUsed: true).Should().BeTrue();
+        _sut.TestLocked(pattern, shouldBeUsed: false).Should().BeFalse();
     }
 }

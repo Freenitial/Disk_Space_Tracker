@@ -1,19 +1,19 @@
-using System;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DiskSpaceTracker.Helpers;
+using DiskSpaceTracker.Models;
 
 namespace DiskSpaceTracker.ViewModels;
 
 /// <summary>
-/// Bidirectional B/KB/MB/GB converter rendered in the top-right corner. Edits to either side
-/// update the other; selecting a different unit triggers the same recompute.
+/// The unit converter: two boxes with a unit each, one the conversion of the other. The box typed in, or
+/// focused, last is the source; the other one follows it and the units.
 /// </summary>
 public sealed partial class UnitConverterViewModel : ViewModelBase
 {
-    public string[] Units { get; } = ["B", "KB", "MB", "GB"];
+    private bool _fromLeft = true;
+    private bool _converting;
 
-    private bool _suppress;
-    private bool _activeIsLeft = true;
+    public SpaceUnit[] Units { get; } = Enum.GetValues<SpaceUnit>();
 
     [ObservableProperty]
     public partial string Left { get; set; } = string.Empty;
@@ -22,58 +22,38 @@ public sealed partial class UnitConverterViewModel : ViewModelBase
     public partial string Right { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial string LeftUnit { get; set; } = "MB";
+    public partial SpaceUnit LeftUnit { get; set; } = SpaceUnit.MB;
 
     [ObservableProperty]
-    public partial string RightUnit { get; set; } = "GB";
+    public partial SpaceUnit RightUnit { get; set; } = SpaceUnit.GB;
 
-    public void SetActive(bool isLeft) => _activeIsLeft = isLeft;
+    /// <summary>A box took the focus: a change of unit then keeps its number.</summary>
+    public void SetSource(bool left) => _fromLeft = left;
 
-    // A box whose text changes (typed, or pasted from its context menu, which does not focus it) is
-    // the active one: the other box follows it.
-    partial void OnLeftChanged(string value)
+    // The text tells which box is typed in, not the focus: Paste, from the menu, does not give it.
+    partial void OnLeftChanged(string value) => OnTyped(left: true);
+    partial void OnRightChanged(string value) => OnTyped(left: false);
+    partial void OnLeftUnitChanged(SpaceUnit value) => Convert();
+    partial void OnRightUnitChanged(SpaceUnit value) => Convert();
+
+    private void OnTyped(bool left)
     {
-        if (_suppress) return;
-        _activeIsLeft = true;
-        Recompute(fromLeft: true);
+        if (_converting) return;
+        _fromLeft = left;
+        Convert();
     }
 
-    partial void OnRightChanged(string value)
+    private void Convert()
     {
-        if (_suppress) return;
-        _activeIsLeft = false;
-        Recompute(fromLeft: false);
-    }
-
-    partial void OnLeftUnitChanged(string value) => Recompute(_activeIsLeft);
-
-    partial void OnRightUnitChanged(string value) => Recompute(_activeIsLeft);
-
-    private void Recompute(bool fromLeft)
-    {
+        _converting = true;
         try
         {
-            _suppress = true;
-            if (fromLeft)
-            {
-                if (string.IsNullOrWhiteSpace(Left)) { Right = string.Empty; return; }
-                var converted = UnitFormatter.Convert(Left, LeftUnit, RightUnit);
-                Right = UnitFormatter.FormatConverted(converted, RightUnit);
-            }
-            else
-            {
-                if (string.IsNullOrWhiteSpace(Right)) { Left = string.Empty; return; }
-                var converted = UnitFormatter.Convert(Right, RightUnit, LeftUnit);
-                Left = UnitFormatter.FormatConverted(converted, LeftUnit);
-            }
-        }
-        catch
-        {
-            if (fromLeft) Right = string.Empty; else Left = string.Empty;
+            if (_fromLeft) Right = UnitFormatter.Convert(Left, LeftUnit, RightUnit);
+            else Left = UnitFormatter.Convert(Right, RightUnit, LeftUnit);
         }
         finally
         {
-            _suppress = false;
+            _converting = false;
         }
     }
 }

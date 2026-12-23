@@ -2,123 +2,68 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:DiskSpaceTracker.ViewModels"
         xmlns:v="using:DiskSpaceTracker.Views"
-        xmlns:cv="using:DiskSpaceTracker.Converters"
         x:Class="DiskSpaceTracker.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        x:CompileBindings="True"
         Title="Disk Space Tracker"
-        Icon="avares://Disk_Space_Tracker/Assets/logo_48.png"
         Width="535" Height="275"
         MinWidth="535" MinHeight="275"
-        Background="{DynamicResource DstBg}"
-        Foreground="{DynamicResource DstFg}"
+        Background="{StaticResource DstBg}"
         WindowDecorations="None"
+        Win32Properties.WindowCornerPreference="Round"
         CanResize="False"
         WindowStartupLocation="CenterScreen">
 
-    <!--
-      Layout uses a Grid with fixed row heights (30 + 245 + 1 + 255) and fixed column
-      widths (535 + 300). This guarantees:
-        * the title bar, the main canvas, and the logs sidebar all start at the same Y
-          (y=30, no "stair effect")
-        * opening Auto extends the grid downward without shifting any other element
-        * opening Logs adds a column to the right without re-sizing what's already there
-      Visual separators live on individual sections
-      (LogsBorder.BorderThickness="1,0,0,0", separator Row 2).
-    -->
-    <Grid Background="{DynamicResource DstBg}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="30" />     <!-- Title bar -->
-            <RowDefinition Height="245" />    <!-- Main canvas (fixed height) -->
-            <RowDefinition Height="Auto" />   <!-- Auto separator (1px when AutoOpen, 0 when not) -->
-            <RowDefinition Height="Auto" />   <!-- Auto panel (255 when open, 0 when not) -->
-        </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="535" />  <!-- Main width (fixed) -->
-            <ColumnDefinition Width="Auto" /> <!-- Logs sidebar (300 when visible, 0 when not) -->
-        </Grid.ColumnDefinitions>
+    <!-- Opening Auto adds rows below, opening the log adds a column on the right, and nothing already there
+         moves. The window follows (FitTo in MainWindow.axaml.cs): what it has left for the last row is the height
+         of the Auto panel. An Auto row would grow with the log, which spans it, instead of the log scrolling. -->
+    <Grid RowDefinitions="30,245,Auto,*" ColumnDefinitions="535,Auto">
 
-        <!--
-          =================== TITLE BAR (30px tall, gray→blue gradient) ===================
-          The Image uses the pre-rendered 24px logo asset and explicit HighQuality bitmap
-          interpolation. Avoiding the runtime 630→20 downscale (and using a smooth filter
-          for the residual 24→20) eliminates the stair-stepped appearance.
-        -->
-        <Grid Grid.Row="0" Grid.ColumnSpan="2"
-              x:Name="TitleBar"
-              PointerPressed="OnTitleBarPointerPressed">
+        <!-- =================== Title bar =================== -->
+        <Grid Grid.ColumnSpan="2" PointerPressed="OnTitleBarPointerPressed">
             <Grid.Background>
                 <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-                    <GradientStop Color="#FF3C3C3C" Offset="0.0" />
-                    <GradientStop Color="#FF0078D7" Offset="1.0" />
+                    <GradientStop Color="#3C3C3C" Offset="0" />
+                    <GradientStop Color="#0078D7" Offset="1" />
                 </LinearGradientBrush>
             </Grid.Background>
-            <StackPanel Orientation="Horizontal"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center"
-                        Margin="6,0,0,0">
-                <Image Source="avares://Disk_Space_Tracker/Assets/logo_24.png"
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="6,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <!-- The logo drawn at 24 px: scaled down from a large one, its edges would be jagged. -->
+                <Image Source="/Assets/logo_24.png"
                        Width="20" Height="20"
-                       Margin="0,0,8,0"
                        VerticalAlignment="Center"
                        RenderOptions.BitmapInterpolationMode="HighQuality" />
-                <TextBlock Text="Disk Space Tracker"
-                           FontFamily="Arial"
-                           FontSize="14"
-                           FontWeight="Bold"
-                           Foreground="{DynamicResource DstFg}"
-                           VerticalAlignment="Center" />
+                <TextBlock Text="Disk Space Tracker" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
             </StackPanel>
-            <!-- Centred over the main area (535 wide), so it stays put when the log opens on the right. -->
+            <!-- Centered over the main area, so that it stays put when the log opens on the right. -->
             <Grid Width="535" HorizontalAlignment="Left" Margin="0,3,0,0">
-                <StackPanel Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
-                    <TextBlock Text="Status: "
-                               FontFamily="Consolas"
-                               FontSize="12"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource DstFg}" />
-                    <TextBlock Text="{Binding StatusText}"
-                               FontFamily="Consolas"
-                               FontSize="12"
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Classes="mono" Text="Status: " />
+                    <TextBlock Classes="mono"
+                               Text="{Binding State}"
                                FontWeight="Bold"
-                               VerticalAlignment="Center"
-                               Foreground="{Binding RunStateValue, Converter={StaticResource StatusColorConverter}}" />
+                               Foreground="{Binding State, Converter={StaticResource StatusColor}}" />
                 </StackPanel>
             </Grid>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Stretch">
-                <Button Classes="titleBarButton"
-                        Content="?"
-                        Width="30" Height="30"
-                        ToolTip.Tip="Help (F1)"
-                        Click="OnHelpClick" />
-                <Button Classes="titleBarButton"
-                        Content="-"
-                        Width="30" Height="30"
-                        ToolTip.Tip="Minimize"
-                        Click="OnMinimizeClick" />
-                <Button Classes="titleBarButton"
-                        Content="X"
-                        Width="40" Height="30"
-                        ToolTip.Tip="Close"
-                        Click="OnCloseClick" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Classes="titleBarButton" Content="?" Width="30"
+                        AutomationProperties.Name="Help" ToolTip.Tip="Help (F1)" Click="OnHelpClick" />
+                <Button Classes="titleBarButton" Content="-" Width="30"
+                        AutomationProperties.Name="Minimize" ToolTip.Tip="Minimize" Click="OnMinimizeClick" />
+                <Button Classes="titleBarButton" Content="X" Width="40"
+                        AutomationProperties.Name="Close" ToolTip.Tip="Close" Click="OnCloseClick" />
             </StackPanel>
         </Grid>
 
-        <!-- =================== MAIN CANVAS (left column, row 1, fixed 535x245) =================== -->
-        <Canvas Grid.Row="1" Grid.Column="0"
-                x:Name="MainCanvas"
-                Width="535" Height="245"
-                Background="{DynamicResource DstBg}">
-            <!-- Action buttons row -->
+        <!-- =================== Main area =================== -->
+        <Canvas Grid.Row="1">
             <Button Canvas.Left="10"  Canvas.Top="10" Width="58" Height="23"
                     Content="{Binding StartButtonText}"
                     Command="{Binding StartOrPauseOrResumeCommand}" />
             <Button Canvas.Left="67"  Canvas.Top="10" Width="58" Height="23"
-                    Command="{Binding ToggleAutoPanelCommand}"
-                    Background="{Binding AutoPanelOpen, Converter={StaticResource AutoButtonBackgroundConverter}}"
-                    Content="{Binding AutoPanelOpen, Converter={StaticResource AutoArrowConverter}, StringFormat='Auto {0}'}" />
+                    AutomationProperties.Name="Auto"
+                    Classes.open="{Binding AutoPanelOpen}"
+                    Content="{Binding AutoPanelOpen, Converter={StaticResource AutoCaption}}"
+                    Command="{Binding ToggleAutoPanelCommand}" />
             <Button Canvas.Left="134" Canvas.Top="10" Width="58" Height="23"
                     Content="Report"
                     Command="{Binding ShowReportCommand}" />
@@ -126,120 +71,95 @@
                     Content="Reset"
                     Command="{Binding ResetCommand}" />
 
-            <!-- Timer + R/W speeds + Copy unit -->
-            <TextBlock Canvas.Left="259" Canvas.Top="14" Width="80" Height="23"
-                       Text="{Binding ElapsedText}"
-                       FontFamily="Consolas" FontSize="12" />
-            <TextBlock Canvas.Left="259" Canvas.Top="45" Width="83" Height="14"
-                       Text="{Binding ReadSpeedText}"
-                       FontFamily="Consolas" FontSize="9" />
-            <TextBlock Canvas.Left="259" Canvas.Top="61" Width="83" Height="14"
-                       Text="{Binding WriteSpeedText}"
-                       FontFamily="Consolas" FontSize="9" />
-            <CheckBox Canvas.Left="261" Canvas.Top="90" Width="83" Height="23"
-                      Content="Copy unit"
-                      IsChecked="{Binding IncludeUnitOnCopy}" />
+            <TextBlock Classes="mono" Canvas.Left="259" Canvas.Top="14" Text="{Binding ElapsedText}" />
+            <TextBlock Classes="mono" Canvas.Left="259" Canvas.Top="45" FontSize="9" Text="{Binding ReadSpeedText}" />
+            <TextBlock Classes="mono" Canvas.Left="259" Canvas.Top="61" FontSize="9" Text="{Binding WriteSpeedText}" />
 
-            <!-- Drive selector -->
             <ComboBox Canvas.Left="350" Canvas.Top="10" Width="170" Height="23"
+                      AutomationProperties.Name="Drive"
                       ItemsSource="{Binding Drives}"
-                      SelectedItem="{Binding SelectedDrive, Mode=TwoWay}"
-                      IsEnabled="{Binding DriveSelectionEnabled}" />
+                      SelectedItem="{Binding SelectedDrive}"
+                      IsEnabled="{Binding CanSelectDrive}"
+                      DropDownOpened="OnDrivesOpened" />
 
-            <!-- Initial / Current / Diff / Added / Deleted rows -->
-            <TextBlock Canvas.Left="10" Canvas.Top="53" Width="119" Height="23"
-                       Text="Initial free space:" VerticalAlignment="Center" />
-            <TextBox  Canvas.Left="129" Canvas.Top="50" Width="121" Height="23"
-                      Text="{Binding InitialFreeText}" IsReadOnly="True" />
+            <!-- The figures -->
+            <TextBlock Canvas.Left="10" Canvas.Top="53" Text="Initial free space:" />
+            <TextBox Canvas.Left="129" Canvas.Top="50" Width="121" Height="23" IsReadOnly="True"
+                     AutomationProperties.Name="Initial free space" Text="{Binding InitialFreeText}" />
 
-            <TextBlock Canvas.Left="10" Canvas.Top="93" Width="119" Height="23"
-                       Text="Current free space:" VerticalAlignment="Center" />
-            <TextBox  Canvas.Left="129" Canvas.Top="90" Width="121" Height="23"
-                      Text="{Binding CurrentFreeText}" IsReadOnly="True" />
+            <TextBlock Canvas.Left="10" Canvas.Top="93" Text="Current free space:" />
+            <TextBox Canvas.Left="129" Canvas.Top="90" Width="121" Height="23" IsReadOnly="True"
+                     AutomationProperties.Name="Current free space" Text="{Binding CurrentFreeText}" />
+            <CheckBox Canvas.Left="261" Canvas.Top="90" Width="83" Height="23" Content="Copy unit" IsChecked="{Binding IncludeUnitOnCopy}" />
 
-            <TextBlock Canvas.Left="10" Canvas.Top="133" Width="119" Height="23"
-                       Text="Current difference:" VerticalAlignment="Center" />
-            <TextBox  Canvas.Left="129" Canvas.Top="130" Width="121" Height="23"
-                      Text="{Binding CurrentDiffText}" IsReadOnly="True" />
+            <TextBlock Canvas.Left="10" Canvas.Top="133" Text="Current difference:" />
+            <TextBox Canvas.Left="129" Canvas.Top="130" Width="121" Height="23" IsReadOnly="True"
+                     AutomationProperties.Name="Current difference" Text="{Binding CurrentDiffText}" />
+            <Button Canvas.Left="260" Canvas.Top="127" Width="88" Height="26" Content="Copy Bytes"
+                    AutomationProperties.Name="Copy Bytes: current difference" Command="{Binding CopyValueCommand}" CommandParameter="Diff:Bytes" />
+            <Button Canvas.Left="348" Canvas.Top="127" Width="88" Height="26" Content="Copy MB"
+                    AutomationProperties.Name="Copy MB: current difference" Command="{Binding CopyValueCommand}" CommandParameter="Diff:MB" />
+            <Button Canvas.Left="436" Canvas.Top="127" Width="88" Height="26" Content="Copy GB"
+                    AutomationProperties.Name="Copy GB: current difference" Command="{Binding CopyValueCommand}" CommandParameter="Diff:GB" />
 
-            <TextBlock Canvas.Left="10" Canvas.Top="173" Width="70" Height="23"
-                       Text="Added diff:" VerticalAlignment="Center" />
-            <CheckBox Canvas.Left="80" Canvas.Top="170" Width="50" Height="20"
-                      Content="Max" IsChecked="{Binding AddedMax}" />
-            <TextBox  Canvas.Left="129" Canvas.Top="170" Width="121" Height="23"
-                      Text="{Binding AddedDiffText}" IsReadOnly="True" />
+            <TextBlock Canvas.Left="10" Canvas.Top="173" Text="Added diff:" />
+            <CheckBox Canvas.Left="80" Canvas.Top="170" Width="50" Height="20" Content="Max"
+                      AutomationProperties.Name="Max: added diff" IsChecked="{Binding AddedMax}" />
+            <TextBox Canvas.Left="129" Canvas.Top="170" Width="121" Height="23" IsReadOnly="True"
+                     AutomationProperties.Name="Added diff" Text="{Binding AddedDiffText}" />
+            <Button Canvas.Left="260" Canvas.Top="167" Width="88" Height="26" Content="Copy Bytes"
+                    AutomationProperties.Name="Copy Bytes: added diff" Command="{Binding CopyValueCommand}" CommandParameter="Added:Bytes" />
+            <Button Canvas.Left="348" Canvas.Top="167" Width="88" Height="26" Content="Copy MB"
+                    AutomationProperties.Name="Copy MB: added diff" Command="{Binding CopyValueCommand}" CommandParameter="Added:MB" />
+            <Button Canvas.Left="436" Canvas.Top="167" Width="88" Height="26" Content="Copy GB"
+                    AutomationProperties.Name="Copy GB: added diff" Command="{Binding CopyValueCommand}" CommandParameter="Added:GB" />
 
-            <TextBlock Canvas.Left="10" Canvas.Top="213" Width="70" Height="23"
-                       Text="Deleted diff:" VerticalAlignment="Center" />
-            <CheckBox Canvas.Left="80" Canvas.Top="210" Width="50" Height="20"
-                      Content="Max" IsChecked="{Binding DeletedMax}" />
-            <TextBox  Canvas.Left="129" Canvas.Top="210" Width="121" Height="23"
-                      Text="{Binding DeletedDiffText}" IsReadOnly="True" />
+            <TextBlock Canvas.Left="10" Canvas.Top="213" Text="Deleted diff:" />
+            <CheckBox Canvas.Left="80" Canvas.Top="210" Width="50" Height="20" Content="Max"
+                      AutomationProperties.Name="Max: deleted diff" IsChecked="{Binding DeletedMax}" />
+            <TextBox Canvas.Left="129" Canvas.Top="210" Width="121" Height="23" IsReadOnly="True"
+                     AutomationProperties.Name="Deleted diff" Text="{Binding DeletedDiffText}" />
+            <Button Canvas.Left="260" Canvas.Top="207" Width="88" Height="26" Content="Copy Bytes"
+                    AutomationProperties.Name="Copy Bytes: deleted diff" Command="{Binding CopyValueCommand}" CommandParameter="Deleted:Bytes" />
+            <Button Canvas.Left="348" Canvas.Top="207" Width="88" Height="26" Content="Copy MB"
+                    AutomationProperties.Name="Copy MB: deleted diff" Command="{Binding CopyValueCommand}" CommandParameter="Deleted:MB" />
+            <Button Canvas.Left="436" Canvas.Top="207" Width="88" Height="26" Content="Copy GB"
+                    AutomationProperties.Name="Copy GB: deleted diff" Command="{Binding CopyValueCommand}" CommandParameter="Deleted:GB" />
 
-            <!-- Copy buttons (3 rows × 3 units) -->
-            <Button Canvas.Left="260" Canvas.Top="127" Width="88" Height="26" Content="Copy Bytes" Command="{Binding CopyValueCommand}" CommandParameter="Diff:Bytes" />
-            <Button Canvas.Left="348" Canvas.Top="127" Width="88" Height="26" Content="Copy MB"    Command="{Binding CopyValueCommand}" CommandParameter="Diff:MB" />
-            <Button Canvas.Left="436" Canvas.Top="127" Width="88" Height="26" Content="Copy GB"    Command="{Binding CopyValueCommand}" CommandParameter="Diff:GB" />
-
-            <Button Canvas.Left="260" Canvas.Top="167" Width="88" Height="26" Content="Copy Bytes" Command="{Binding CopyValueCommand}" CommandParameter="Added:Bytes" />
-            <Button Canvas.Left="348" Canvas.Top="167" Width="88" Height="26" Content="Copy MB"    Command="{Binding CopyValueCommand}" CommandParameter="Added:MB" />
-            <Button Canvas.Left="436" Canvas.Top="167" Width="88" Height="26" Content="Copy GB"    Command="{Binding CopyValueCommand}" CommandParameter="Added:GB" />
-
-            <Button Canvas.Left="260" Canvas.Top="207" Width="88" Height="26" Content="Copy Bytes" Command="{Binding CopyValueCommand}" CommandParameter="Deleted:Bytes" />
-            <Button Canvas.Left="348" Canvas.Top="207" Width="88" Height="26" Content="Copy MB"    Command="{Binding CopyValueCommand}" CommandParameter="Deleted:MB" />
-            <Button Canvas.Left="436" Canvas.Top="207" Width="88" Height="26" Content="Copy GB"    Command="{Binding CopyValueCommand}" CommandParameter="Deleted:GB" />
-
-            <!-- Unit converter "card": a slightly raised, rounded panel. -->
+            <!-- The unit converter: a card, slightly raised. Inside, 5 px are left on each side; the title is
+                 above the text of the boxes (their border is 1 px wide, and their padding 2). -->
             <Border Canvas.Left="349" Canvas.Top="45" Width="176" Height="70"
-                    Background="{DynamicResource DstSurface}"
-                    BorderBrush="{DynamicResource DstSurfaceBorder}"
-                    CornerRadius="4"
-                    BorderThickness="1" />
-            <!-- Inside the card, 5 px from each side (as from the top and the bottom); the title where the
-                 boxes' text starts (their 1 px border and 2 px padding). -->
-            <TextBlock Canvas.Left="357" Canvas.Top="50" Width="163" Height="14"
-                       Text="Unit Conversion"
-                       FontFamily="Arial" FontSize="11" FontWeight="Bold" />
+                    Background="{StaticResource DstSurface}"
+                    BorderBrush="{StaticResource DstSurfaceBorder}"
+                    BorderThickness="1"
+                    CornerRadius="4" />
+            <TextBlock Canvas.Left="357" Canvas.Top="50" Text="Unit Conversion" FontSize="11" FontWeight="Bold" />
             <TextBox Canvas.Left="354" Canvas.Top="67" Width="112" Height="21"
-                     x:Name="UnitLeftBox"
-                     Text="{Binding Converter.Left, Mode=TwoWay}"
-                     GotFocus="OnUnitLeftFocus" />
+                     AutomationProperties.Name="First amount" Text="{Binding Converter.Left}" GotFocus="OnFirstAmountFocus" />
             <ComboBox Canvas.Left="471" Canvas.Top="67" Width="49" Height="21"
-                      ItemsSource="{Binding Converter.Units}"
-                      SelectedItem="{Binding Converter.LeftUnit, Mode=TwoWay}" />
+                      AutomationProperties.Name="First unit"
+                      ItemsSource="{Binding Converter.Units}" SelectedItem="{Binding Converter.LeftUnit}" />
             <TextBox Canvas.Left="354" Canvas.Top="90" Width="112" Height="21"
-                     x:Name="UnitRightBox"
-                     Text="{Binding Converter.Right, Mode=TwoWay}"
-                     GotFocus="OnUnitRightFocus" />
+                     AutomationProperties.Name="Second amount" Text="{Binding Converter.Right}" GotFocus="OnSecondAmountFocus" />
             <ComboBox Canvas.Left="471" Canvas.Top="90" Width="49" Height="21"
-                      ItemsSource="{Binding Converter.Units}"
-                      SelectedItem="{Binding Converter.RightUnit, Mode=TwoWay}" />
+                      AutomationProperties.Name="Second unit"
+                      ItemsSource="{Binding Converter.Units}" SelectedItem="{Binding Converter.RightUnit}" />
         </Canvas>
 
-        <!-- =================== LOGS SIDEBAR (right column, spans rows 1-3 to fill the entire right side) =================== -->
+        <!-- =================== Auto panel, under a line =================== -->
+        <Border Grid.Row="2" Height="1" Background="{StaticResource DstBorder}" IsVisible="{Binding AutoPanelOpen}" />
+        <!-- At the top: a screen too low for the window hides its bottom, rather than pushing it up. -->
+        <Panel Grid.Row="3" IsVisible="{Binding AutoPanelOpen}">
+            <v:AutomationPanel VerticalAlignment="Top" DataContext="{Binding Automation}" />
+        </Panel>
+
+        <!-- =================== Log, on the right of everything but the title bar =================== -->
         <Border Grid.Row="1" Grid.RowSpan="3" Grid.Column="1"
-                x:Name="LogsBorder"
                 Width="300"
-                BorderBrush="{DynamicResource DstBorder}"
+                BorderBrush="{StaticResource DstBorder}"
                 BorderThickness="1,0,0,0"
-                Background="{DynamicResource DstBg}"
                 IsVisible="{Binding Logs.IsVisible}">
             <v:LogsSidebar DataContext="{Binding Logs}" />
-        </Border>
-
-        <!-- =================== AUTO SEPARATOR (1px, left column only, row 2) =================== -->
-        <Border Grid.Row="2" Grid.Column="0"
-                Height="1"
-                Background="{DynamicResource DstBorder}"
-                IsVisible="{Binding AutoPanelOpen}" />
-
-        <!-- =================== AUTO PANEL (left column only, row 3) =================== -->
-        <Border Grid.Row="3" Grid.Column="0"
-                x:Name="AutoBorder"
-                Background="{DynamicResource DstBg}"
-                IsVisible="{Binding AutoPanelOpen}">
-            <v:AutomationPanel DataContext="{Binding Automation}"
-                               HorizontalAlignment="Left" />
         </Border>
     </Grid>
 </Window>

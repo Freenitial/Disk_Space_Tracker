@@ -1,28 +1,12 @@
-using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using DiskSpaceTracker.Services;
 
 namespace DiskSpaceTracker.ViewModels.Conditions;
 
-/// <summary>"File exist" condition. Wildcards on the leaf segment are supported.</summary>
-public sealed partial class FileExistConditionViewModel : ConditionViewModelBase
+/// <summary>"File exist": whether a file or a folder is there. Wildcards are supported in the last part.</summary>
+public sealed partial class FileExistConditionViewModel(IDialogService dialogs) : PathConditionViewModel(dialogs)
 {
-    private readonly IDialogService _dialogs;
-
-    public FileExistConditionViewModel(IDialogService dialogs) => _dialogs = dialogs;
-
-    [ObservableProperty]
-    public partial string Path { get; set; } = string.Empty;
-
-    /// <summary>True ↔ "File should exist"; false ↔ "File should NOT exist".</summary>
+    /// <summary>✓: it should be there; ✗: it should not.</summary>
     [ObservableProperty]
     public partial bool ShouldExist { get; set; } = true;
-
-    [RelayCommand]
-    private async Task BrowseAsync()
-    {
-        var picked = await _dialogs.PickFileOrFolderAsync();
-        if (!string.IsNullOrEmpty(picked)) Path = picked;
-    }
 }

@@ -4,140 +4,69 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows10.0.17763.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
-    <Platforms>AnyCPU;x64</Platforms>
-
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
     <RootNamespace>DiskSpaceTracker</RootNamespace>
     <AssemblyName>Disk_Space_Tracker</AssemblyName>
+
+    <!-- What Windows shows of the exe. -->
     <AssemblyTitle>Disk Space Tracker</AssemblyTitle>
     <Product>Disk Space Tracker</Product>
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <!-- Multi-resolution ICO embedded in the .exe → shown by Windows Explorer / shortcuts. -->
     <ApplicationIcon>Assets/logo.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
-    <UseWindowsForms>false</UseWindowsForms>
-    <UseWPF>false</UseWPF>
-
-    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <WarningsNotAsErrors>NU1701</WarningsNotAsErrors>
-    <NoWarn>NETSDK1206</NoWarn>
-
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-
-    <!-- Improve AOT compatibility analysis -->
-    <IsAotCompatible>true</IsAotCompatible>
-    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
-
-    <!-- Required by [LibraryImport] source generator (PDH P/Invoke). -->
+    <!-- For the Windows calls (Interop/). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- What Native AOT could not run is an error in every build, not at the publish only. -->
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <PublishAot>true</PublishAot>
-    <PublishSingleFile Condition="'$(PublishAot)' != 'true'">true</PublishSingleFile>
-    <!-- InvariantGlobalization stays off because Avalonia/Skia rely on ICU for text shaping. -->
-    <InvariantGlobalization>false</InvariantGlobalization>
-    <StripSymbols>true</StripSymbols>
-    <TrimMode>full</TrimMode>
-    <DebugType>none</DebugType>
-    <DebugSymbols>false</DebugSymbols>
     <OptimizationPreference>Size</OptimizationPreference>
-    <IlcOptimizationPreference>Size</IlcOptimizationPreference>
-    <IlcGenerateStackTraceData>false</IlcGenerateStackTraceData>
-    <IlcDisableReflection>false</IlcDisableReflection>
-
-    <!-- True single-file static link: roll Skia/HarfBuzz .lib into the .exe via link.exe. -->
-    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
-    <StaticExecutable>true</StaticExecutable>
-
-    <!-- The full Build on publish. The .NET 11 rc.2 SDK publishes Native AOT "optimized" by
-         default (UseOptimizedPublish): Compile only, not Build, so Avalonia's XAML compiler
-         never rewrites the assembly the AOT compiler then reads. The exe starts but its window
-         dies ("No precompiled XAML found for DiskSpaceTracker.App"). build.cmd checks the exe. -->
-    <UseOptimizedPublish>false</UseOptimizedPublish>
+    <!-- Stack traces without the names of methods: nobody reads them in a released exe, which is smaller. -->
+    <StackTraceSupport>false</StackTraceSupport>
+    <DebugType>none</DebugType>
   </PropertyGroup>
 
-  <!-- Static linking of Skia + HarfBuzz for true single-file NativeAOT publish.
-       The 2ndLAB.SkiaSharp.Static package provides skia.lib + SkiaSharp.lib + libHarfBuzzSharp.lib
-       and wires them up as <NativeLibrary> via its buildTransitive targets. We add the
-       <DirectPInvoke> entries here so the AOT compiler emits direct calls instead of
-       DllImport lookups, and the system .lib references the linker needs. -->
-  <ItemGroup Condition="'$(PublishAot)' == 'true' AND '$(RuntimeIdentifier)' == 'win-x64'">
-    <DirectPInvoke Include="libHarfBuzzSharp" />
-    <DirectPInvoke Include="libSkiaSharp" />
-    <LinkerArg Include="Gdi32.lib;User32.lib" />
-    <LinkerArg Include="Ole32.lib" />
-    <LinkerArg Include="fontsub.lib;USP10.lib" />
-    <!-- LTCG up-front: libHarfBuzzSharp objects are /GL-compiled, so the linker will
-         restart with /LTCG anyway. Passing it explicitly skips the restart. -->
-    <LinkerArg Include="/LTCG" />
+  <!-- Skia and HarfBuzz are linked into the exe: 2ndLAB.SkiaSharp.Static brings them as static libraries.
+       They are called directly, not through a DLL (DirectPInvoke), and need these libraries of Windows.
+       /LTCG, which HarfBuzz was compiled for, spares the linker from starting over. -->
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <DirectPInvoke Include="libHarfBuzzSharp;libSkiaSharp" />
+    <LinkerArg Include="Gdi32.lib;User32.lib;Ole32.lib;fontsub.lib;USP10.lib;/LTCG" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
-    <PackageReference Include="Avalonia.Fonts.Inter" />
-
-    <!-- Static .lib for Skia + HarfBuzz (no .dll at runtime). -->
     <PackageReference Include="2ndLAB.SkiaSharp.Static" />
-    <!-- Avalonia.Controls.DataGrid removed: not AOT-clean. The LogsSidebar uses a plain
-         ListBox + Grid item template instead, so we don't need it. -->
-
     <PackageReference Include="CommunityToolkit.Mvvm" />
-
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <PackageReference Include="Microsoft.Extensions.Logging" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Console" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Debug" />
   </ItemGroup>
 
-  <!--
-    Note: Avalonia.Diagnostics has no 12.x release yet. Keep it commented; once a 12.x
-    publishes, restore the conditional reference for Debug builds.
-  -->
-
   <ItemGroup>
-    <AvaloniaResource Include="Assets/**" />
-    <!-- The documentation, opened by the title bar's "?" button (Services/HelpLauncher.cs). -->
+    <!-- The logo of the title bar. The windows have the icon of the exe: Avalonia embeds it by itself. -->
+    <AvaloniaResource Include="Assets/logo_24.png" />
+    <!-- The documentation (Services/HelpLauncher.cs). -->
     <EmbeddedResource Include="docs/help.html" LogicalName="help.html" />
   </ItemGroup>
 
-  <!-- The unit-test project lives in Tests/ under this directory; keep its sources out of the
-       app's implicit compile glob so the app and tests build independently. The tests drive the
-       automation engine's tick directly (AutomationEngine.TickAsync). -->
+  <!-- The tests are a project of their own, under this folder: their sources are not the application's. -->
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
     <InternalsVisibleTo Include="DiskSpaceTracker.Tests" />
   </ItemGroup>
 
-  <!--
-    Native NuGet packages ship a few asset categories we don't want in the publish folder:
-      • *.pdb       : ~100 MB of native debug symbols, useless for end users.
-      • *.lib       : link-time only artifacts from 2ndLAB.SkiaSharp.Static (Skia/HarfBuzz
-                      static libs already linked into the .exe).
-      • libSkiaSharp.dll / libHarfBuzzSharp.dll : dynamic copies pulled in transitively by
-                      Avalonia.Skia. Redundant — we link them statically via the .lib.
-      • av_libglesv2.dll : ANGLE EGL backend. The app renders in software
-                      (Win32RenderingMode.Software in Program.cs), so it is never loaded.
-    Purge them all post-publish so the output stays a true single-file .exe.
-  -->
-  <Target Name="StripRedundantNativeAssetsFromPublish" AfterTargets="Publish">
+  <!-- One file: the packages leave beside the exe their symbols, the static libraries linked into it, the
+       DLLs these replace, and ANGLE, which software rendering does without. -->
+  <Target Name="LeaveOnlyTheExe" AfterTargets="Publish" Condition="'$(PublishAot)' == 'true'">
     <ItemGroup>
-      <_NativeAssetToDelete Include="$(PublishDir)*.pdb" />
-      <_NativeAssetToDelete Include="$(PublishDir)*.lib" />
-      <_NativeAssetToDelete Include="$(PublishDir)libSkiaSharp.dll" />
-      <_NativeAssetToDelete Include="$(PublishDir)libHarfBuzzSharp.dll" />
-      <_NativeAssetToDelete Include="$(PublishDir)av_libglesv2.dll" />
+      <_Leftover Include="$(PublishDir)*.pdb;$(PublishDir)*.lib;$(PublishDir)libSkiaSharp.dll;$(PublishDir)libHarfBuzzSharp.dll;$(PublishDir)av_libglesv2.dll" />
     </ItemGroup>
-    <Delete Files="@(_NativeAssetToDelete)" />
+    <Delete Files="@(_Leftover)" />
   </Target>
 
 </Project>

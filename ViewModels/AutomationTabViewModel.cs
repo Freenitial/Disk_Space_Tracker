@@ -5,45 +5,35 @@ using DiskSpaceTracker.ViewModels.Conditions;
 
 namespace DiskSpaceTracker.ViewModels;
 
-/// <summary>
-/// One tab of the Auto panel — fully describes the conditions, after-actions, all/any logic,
-/// and active toggle for a single <see cref="AutomationTriggerKind"/>. Four instances of this
-/// view-model live in <see cref="AutomationPanelViewModel"/>, one per trigger.
-/// </summary>
-public sealed partial class AutomationTabViewModel : ViewModelBase
+/// <summary>A trigger, one tab of the Auto panel: its conditions, how they combine, what follows its firing, and
+/// whether it is armed.</summary>
+public sealed partial class AutomationTabViewModel(AutomationTriggerKind kind, IDialogService dialogs) : ViewModelBase
 {
-    private readonly IAutomationEngine _engine;
-
-    public AutomationTabViewModel(
-        AutomationTriggerKind kind,
-        ConditionsCollectionViewModel conditions,
-        AfterActionsViewModel afterActions,
-        IAutomationEngine engine)
-    {
-        Kind = kind;
-        Conditions = conditions;
-        AfterActions = afterActions;
-        _engine = engine;
-    }
-
-    public AutomationTriggerKind Kind { get; }
+    public AutomationTriggerKind Kind { get; } = kind;
 
     public string Header => Kind.DisplayName();
 
-    public ConditionsCollectionViewModel Conditions { get; }
+    public ConditionsCollectionViewModel Conditions { get; } = new(dialogs);
 
-    public AfterActionsViewModel AfterActions { get; }
+    public AfterActionsViewModel AfterActions { get; } = new(kind);
 
-    /// <summary>True ⇔ the trigger is currently armed (master switch in the Auto panel).</summary>
-    [ObservableProperty]
-    public partial bool IsActive { get; set; }
-
-    /// <summary>True ⇔ "All conditions required" (AND); false ⇔ "Any condition required" (OR).</summary>
+    /// <summary>"All (and)" when true, "Any (or)" when false.</summary>
     [ObservableProperty]
     public partial bool AllConditions { get; set; } = true;
 
-    partial void OnIsActiveChanged(bool value) => _engine.OnTriggerToggled(Kind);
+    /// <summary>Whether the trigger is armed (its switch at the top of the panel).</summary>
+    [ObservableProperty]
+    public partial bool IsActive { get; set; }
 
-    /// <summary>Start an armed trigger afresh, as arming it does (a preset applied over it).</summary>
-    public void Rearm() => _engine.OnTriggerToggled(Kind);
+    /// <summary>The trigger was armed or disarmed, or armed again: it starts afresh.</summary>
+    public event Action? Toggled;
+
+    partial void OnIsActiveChanged(bool value) => Toggled?.Invoke();
+
+    /// <summary>Arm or disarm the trigger. One that was armed already starts afresh.</summary>
+    public void Arm(bool armed)
+    {
+        if (armed && IsActive) Toggled?.Invoke();
+        else IsActive = armed;
+    }
 }

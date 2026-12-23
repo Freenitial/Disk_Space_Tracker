@@ -1,44 +1,17 @@
-using System.Collections.Generic;
+using DiskSpaceTracker.Services;
 
 namespace DiskSpaceTracker.ViewModels.Conditions;
 
-/// <summary>
-/// Holds the seven condition view-models for one trigger tab. Exposed as both individual
-/// properties (used by XAML bindings for direct field access) and as a flat
-/// <see cref="AllConditions"/> sequence (used by the engine to iterate enabled conditions).
-/// </summary>
-public sealed class ConditionsCollectionViewModel
+/// <summary>The seven conditions of a trigger, by name and together.</summary>
+public sealed class ConditionsCollectionViewModel(IDialogService dialogs)
 {
-    public ConditionsCollectionViewModel(
-        WaitTimeConditionViewModel waitTime,
-        ExecuteConditionViewModel execute,
-        FileExistConditionViewModel fileExist,
-        FileLockedConditionViewModel fileLocked,
-        ProcessExistConditionViewModel processExist,
-        RegistryConditionViewModel registry,
-        TextFileConditionViewModel textFile)
-    {
-        WaitTime = waitTime;
-        Execute = execute;
-        FileExist = fileExist;
-        FileLocked = fileLocked;
-        ProcessExist = processExist;
-        Registry = registry;
-        TextFile = textFile;
+    public WaitTimeConditionViewModel WaitTime { get; } = new();
+    public ExecuteConditionViewModel Execute { get; } = new(dialogs);
+    public FileExistConditionViewModel FileExist { get; } = new(dialogs);
+    public FileLockedConditionViewModel FileLocked { get; } = new(dialogs);
+    public ProcessExistConditionViewModel ProcessExist { get; } = new(dialogs);
+    public RegistryConditionViewModel Registry { get; } = new();
+    public TextFileConditionViewModel TextFile { get; } = new(dialogs);
 
-        AllConditions = new ConditionViewModelBase[]
-        {
-            waitTime, execute, fileExist, fileLocked, processExist, registry, textFile,
-        };
-    }
-
-    public WaitTimeConditionViewModel WaitTime { get; }
-    public ExecuteConditionViewModel Execute { get; }
-    public FileExistConditionViewModel FileExist { get; }
-    public FileLockedConditionViewModel FileLocked { get; }
-    public ProcessExistConditionViewModel ProcessExist { get; }
-    public RegistryConditionViewModel Registry { get; }
-    public TextFileConditionViewModel TextFile { get; }
-
-    public IReadOnlyList<ConditionViewModelBase> AllConditions { get; }
+    public IEnumerable<ConditionViewModelBase> All => [WaitTime, Execute, FileExist, FileLocked, ProcessExist, Registry, TextFile];
 }

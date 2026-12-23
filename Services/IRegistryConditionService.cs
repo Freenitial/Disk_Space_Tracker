@@ -1,26 +1,18 @@
 namespace DiskSpaceTracker.Services;
 
-/// <summary>
-/// Registry condition evaluator. Supports wildcards on key segments and on value names, four
-/// distinct evaluation modes (key existence, value-existence, value-data compare, default-value
-/// compare), and the hive prefixes HKLM, HKEY_LOCAL_MACHINE, HKCU, HKEY_CURRENT_USER, HKCR,
-/// HKU, HKCC.
-/// </summary>
+/// <summary>The "Registry entry" condition.</summary>
 public interface IRegistryConditionService
 {
     /// <summary>
-    /// Returns <c>true</c> when the registry state matches the configured expectation.
+    /// Whether the existence of the entry is what <paramref name="shouldExist"/> says. Wildcards work in
+    /// the parts of the key, the value name and the data; what cannot be read counts as missing.
     /// </summary>
-    /// <param name="key">Full registry path including the hive prefix.</param>
+    /// <param name="key">The key with its hive, short (HKLM) or full (HKEY_LOCAL_MACHINE).</param>
     /// <param name="value">
-    /// Registry value name; pass <c>null</c> for "no value name provided" (key-existence mode),
-    /// pass an empty string for the "(Default)" value.
+    /// The value's name, "(Default)" or "@" for the default one. Null: the key alone, or its default
+    /// value when <paramref name="data"/> is given.
     /// </param>
-    /// <param name="data">
-    /// Expected value data (supports wildcards). Pass <c>null</c> when no data check is required.
-    /// </param>
-    /// <param name="shouldExist">
-    /// When <c>true</c>, the predicate is positive; when <c>false</c>, the result is inverted.
-    /// </param>
+    /// <param name="data">The value's data; null: any.</param>
+    /// <param name="shouldExist">What to expect: the entry (true) or its absence (false).</param>
     bool Test(string key, string? value, string? data, bool shouldExist);
 }

@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace DiskSpaceTracker.ViewModels.Conditions;
 
-/// <summary>"Registry entry" condition: Key, Value name, Data, plus Should-exist toggle.</summary>
+/// <summary>"Registry entry": whether a key is there, with a value name and its data if need be.</summary>
 public sealed partial class RegistryConditionViewModel : ConditionViewModelBase
 {
     [ObservableProperty]
@@ -14,6 +14,7 @@ public sealed partial class RegistryConditionViewModel : ConditionViewModelBase
     [ObservableProperty]
     public partial string Data { get; set; } = string.Empty;
 
+    /// <summary>✓: it should be there; ✗: it should not.</summary>
     [ObservableProperty]
     public partial bool ShouldExist { get; set; } = true;
 }

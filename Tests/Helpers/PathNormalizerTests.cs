@@ -1,4 +1,3 @@
-using System;
 using DiskSpaceTracker.Helpers;
 using FluentAssertions;
 using Xunit;
@@ -8,11 +7,10 @@ namespace DiskSpaceTracker.Tests.Helpers;
 public class PathNormalizerTests
 {
     [Theory]
-    [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void Normalize_NullOrBlank_ReturnsEmpty(string? input) =>
-        PathNormalizer.Normalize(input).Should().BeEmpty();
+    [InlineData("\"\"")]
+    public void Normalize_Blank_IsEmpty(string typed) => PathNormalizer.Normalize(typed).Should().BeEmpty();
 
     [Fact]
     public void Normalize_AlreadyClean_ReturnedUnchanged()
@@ -28,6 +26,17 @@ public class PathNormalizerTests
     [Fact]
     public void Normalize_TrimsSurroundingQuotes() =>
         PathNormalizer.Normalize("\"C:\\temp\\file\"").Should().Be(@"C:\temp\file");
+
+    // Single quotes count as a pair only: a name may begin or end with an apostrophe.
+    [Theory]
+    [InlineData(@"'C:\temp\file'", @"C:\temp\file")]
+    [InlineData(@"'C:\temp\Bob's file'", @"C:\temp\Bob's file")]
+    [InlineData(@"C:\temp\the boys'", @"C:\temp\the boys'")]
+    [InlineData(@"'90s.txt", @"'90s.txt")]
+    [InlineData("  \" C:\\temp\\file \" ", @"C:\temp\file")]
+    [InlineData("'", "'")]
+    public void Normalize_TakesSingleQuotesAsAPair(string typed, string path) =>
+        PathNormalizer.Normalize(typed).Should().Be(path);
 
     [Fact]
     public void Normalize_ExpandsEnvironmentVariables()
@@ -46,15 +55,6 @@ public class PathNormalizerTests
     {
         var longPath = root + new string('a', 300);
         PathNormalizer.Normalize(longPath).Should().Be(longPath);
-        PathNormalizer.HasWildcard(PathNormalizer.Normalize(longPath)).Should().BeFalse();
+        WildcardMatcher.HasWildcard(PathNormalizer.Normalize(longPath)).Should().BeFalse();
     }
-
-    [Theory]
-    [InlineData("a*", true)]
-    [InlineData("a?b", true)]
-    [InlineData("abc", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void HasWildcard_Works(string? input, bool expected) =>
-        PathNormalizer.HasWildcard(input).Should().Be(expected);
 }

@@ -1,78 +1,46 @@
-using System;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Platform.Storage;
 using DiskSpaceTracker.ViewModels;
 using DiskSpaceTracker.Views;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace DiskSpaceTracker.Services;
 
-/// <summary>
-/// Dialog implementation that resolves the active main window at call time. Process picker
-/// and report windows are constructed via DI so their view-models receive their own services.
-/// </summary>
-public sealed class DialogService : IDialogService
+/// <summary>Opens the dialogs over the main window.</summary>
+public sealed class DialogService(IProcessConditionService processes, IClipboardService clipboard) : IDialogService
 {
-    private readonly IServiceProvider _services;
+    private static Window? MainWindow => (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
 
-    public DialogService(IServiceProvider services) => _services = services;
-
-    public async Task<string?> PickFileOrFolderAsync(string title = "Select a file")
+    public async Task<string?> PickFileAsync()
     {
-        var window = ResolveMainWindow();
-        if (window is null) return null;
-
-        var top = TopLevel.GetTopLevel(window);
-        if (top is null) return null;
-
-        // A single file picker — Cancel returns null cleanly.
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        if (MainWindow is not { } window) return null;
+        try
         {
-            Title = title,
-            AllowMultiple = false,
-        });
-        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+            var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Select a file" });
+            return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        }
+        catch (Exception ex)
+        {
+            // Windows refused to show its dialog: the path can still be typed.
+            await ShowMessageAsync("Browse", $"The file dialog could not be opened: {ex.Message}");
+            return null;
+        }
     }
 
     public async Task<string?> PickProcessAsync()
     {
-        var window = ResolveMainWindow();
-        if (window is null) return null;
-
-        var dialog = _services.GetRequiredService<ProcessPickerWindow>();
-        var vm = _services.GetRequiredService<ProcessPickerViewModel>();
-        dialog.DataContext = vm;
-        return await dialog.ShowDialog<string?>(window).ConfigureAwait(true);
+        if (MainWindow is not { } window) return null;
+        return await new ProcessPickerWindow { DataContext = new ProcessPickerViewModel(processes) }.ShowDialog<string?>(window);
     }
 
     public async Task ShowMessageAsync(string title, string message)
     {
-        var window = ResolveMainWindow();
-        if (window is null) return;
-
-        var dialog = new MessageWindow(title, message);
-        await dialog.ShowDialog(window).ConfigureAwait(true);
+        if (MainWindow is { } window) await new MessageWindow(title, message).ShowDialog(window);
     }
 
     public async Task ShowReportAsync(string content)
     {
-        var window = ResolveMainWindow();
-        if (window is null) return;
-
-        var dialog = _services.GetRequiredService<ReportWindow>();
-        var vm = _services.GetRequiredService<ReportWindowViewModel>();
-        vm.Content = content;
-        dialog.DataContext = vm;
-        await dialog.ShowDialog(window).ConfigureAwait(true);
-    }
-
-    private static Window? ResolveMainWindow()
-    {
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            return desktop.MainWindow;
-        return null;
+        if (MainWindow is { } window) await new ReportWindow { DataContext = new ReportWindowViewModel(clipboard, content) }.ShowDialog(window);
     }
 }

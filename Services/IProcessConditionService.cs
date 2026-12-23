@@ -1,25 +1,23 @@
-using System.Collections.Generic;
-
 namespace DiskSpaceTracker.Services;
 
-/// <summary>One row in the process picker dialog.</summary>
+/// <summary>One line of the process picker: a program and how many of its processes run.</summary>
 public sealed record ProcessGroup(string Name, int Count)
 {
-    /// <summary>"chrome" or "chrome (x14)" depending on the count: the name as Process exist matches it
-    /// (pseudo-processes such as System or Registry have no ".exe" to show).</summary>
-    public string Display => Count > 1 ? $"{Name} (x{Count})" : Name;
+    /// <summary>What the line shows: "chrome", or "chrome (x14)" for several. The name is as Process exist
+    /// matches it (some, such as System or Registry, have no ".exe").</summary>
+    public override string ToString() => Count > 1 ? $"{Name} (x{Count})" : Name;
 }
 
-/// <summary>Process-existence condition evaluator + listing helper for the picker dialog.</summary>
+/// <summary>The "Process exist" condition, and the list its picker shows.</summary>
 public interface IProcessConditionService
 {
     /// <summary>
-    /// Returns <c>true</c> when the existence of a process matching <paramref name="name"/>
-    /// matches <paramref name="shouldExist"/>. Accepts plain names (with or without ".exe"),
-    /// numeric PIDs, and wildcard patterns.
+    /// Whether the existence of a process called <paramref name="name"/> is what
+    /// <paramref name="shouldExist"/> says. The name comes with or without ".exe", as a path (its file
+    /// name counts), a pattern, or a process ID.
     /// </summary>
-    bool Test(string? name, bool shouldExist);
+    bool Test(string name, bool shouldExist);
 
-    /// <summary>List running processes grouped by name, sorted by name.</summary>
-    IReadOnlyList<ProcessGroup> ListProcesses(string? filterContains = null);
+    /// <summary>The running processes grouped by name, in alphabetical order.</summary>
+    IReadOnlyList<ProcessGroup> ListProcesses();
 }

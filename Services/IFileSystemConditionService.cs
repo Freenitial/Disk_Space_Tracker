@@ -1,22 +1,21 @@
 namespace DiskSpaceTracker.Services;
 
 /// <summary>
-/// File-system condition evaluators: existence and "in use / locked" checks. Both support
-/// wildcards via direct enumeration (no LINQ materialization, no GetFiles).
+/// The "File exist" and "File locked" conditions. Both take wildcards in the last part of the path,
+/// with the Windows rules.
 /// </summary>
 public interface IFileSystemConditionService
 {
     /// <summary>
-    /// Check whether the path matches existence expectations. Wildcards are supported on the
-    /// leaf segment. <paramref name="fileOnly"/> / <paramref name="directoryOnly"/> control
-    /// what kinds of entries are accepted; pass both false for "either".
+    /// Whether the existence of a file or a folder at <paramref name="path"/> is what
+    /// <paramref name="shouldExist"/> says. A path that cannot be examined counts as nothing there.
     /// </summary>
-    bool TestExistence(string path, bool shouldExist, bool fileOnly = false, bool directoryOnly = false);
+    bool TestExistence(string path, bool shouldExist);
 
     /// <summary>
-    /// Check whether the file is in use (another program has it open, so it cannot be opened without
-    /// sharing). Returns <paramref name="shouldBeUsed"/> ⇔ in use; false either way when the file
-    /// cannot be examined. With a wildcard: in use when any match is, not in use when none is.
+    /// Whether the use of the file by another program is what <paramref name="shouldBeUsed"/> says;
+    /// false either way when the file cannot be examined. With a wildcard: used when any match is, not
+    /// used when none is.
     /// </summary>
-    bool TestLocked(string path, bool shouldBeUsed, int retries = 1, int retryDelayMs = 100);
+    bool TestLocked(string path, bool shouldBeUsed);
 }

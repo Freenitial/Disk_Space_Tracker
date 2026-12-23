@@ -1,28 +1,14 @@
-using System;
-
 namespace DiskSpaceTracker.Services;
 
-/// <summary>One sample of disk read/write throughput for a logical drive, in bytes per second.</summary>
+/// <summary>Average throughput of a drive, in bytes per second.</summary>
 public readonly record struct DiskThroughputSample(double ReadBytesPerSec, double WriteBytesPerSec);
 
-/// <summary>
-/// Disk read/write performance counters for a logical drive, backed by PDH (AOT-safe).
-/// </summary>
-public interface IDiskPerformanceService : IDisposable
+/// <summary>Measures how fast a drive is read and written.</summary>
+public interface IDiskPerformanceService
 {
-    /// <summary>
-    /// Bind the counters to the given drive letter (e.g. "C:"). Disposes any currently bound
-    /// query. Subsequent calls to <see cref="Sample"/> return data for this drive.
-    /// </summary>
-    /// <returns>True when the counters were bound successfully.</returns>
-    bool Bind(string driveLetter);
+    /// <summary>Measure this drive ("C:"), from now on.</summary>
+    void Start(string drive);
 
-    /// <summary>Take an instantaneous sample. Returns zeros on the very first call (warm-up).</summary>
+    /// <summary>The throughput since the last sample, or since <see cref="Start"/>; 0 when the drive has no counters.</summary>
     DiskThroughputSample Sample();
-
-    /// <summary>
-    /// Start the measure afresh after a pause: the next <see cref="Sample"/> is a warm-up again, so the
-    /// first rate shown is not an average over the whole pause.
-    /// </summary>
-    void Restart();
 }

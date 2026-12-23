@@ -1,6 +1,4 @@
-using System;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
 namespace DiskSpaceTracker.Interop;
@@ -12,7 +10,6 @@ namespace DiskSpaceTracker.Interop;
 /// folder the user may not write to (Program Files, Windows). The file is opened for its attributes
 /// only, which no sharing mode refuses.
 /// </summary>
-[SupportedOSPlatform("windows")]
 internal static partial class FileUsers
 {
     private const uint FILE_READ_ATTRIBUTES = 0x80;

@@ -1,15 +1,9 @@
 using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
 
 namespace DiskSpaceTracker.Views;
 
-/// <summary>Logs sidebar shell — pure binding view.</summary>
+/// <summary>The log, at the right of the window.</summary>
 public partial class LogsSidebar : UserControl
 {
-    public LogsSidebar()
-    {
-        InitializeComponent();
-    }
-
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+    public LogsSidebar() => InitializeComponent();
 }

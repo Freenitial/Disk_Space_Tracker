@@ -2,40 +2,30 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctl="using:DiskSpaceTracker.Controls">
 
-    <!--
-      TriggerSwitch: the caption, then a pill-shaped track (26x14) holding a round knob (8x8).
-      Off: dark track, gray knob on the left. On: green track, white knob slid to the right.
-      The knob slides and the colors fade (150 ms) so the change of state reads at a glance.
-    -->
+    <!-- The switches that arm the triggers: a caption, then a track (26×14) with a round knob (8×8). Off, the
+         track is dark, the knob gray and on the left; on, green, white and on the right. -->
     <Style Selector="ctl|TriggerSwitch">
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="FocusAdorner">
             <FocusAdornerTemplate>
-                <Border BorderThickness="1" BorderBrush="{DynamicResource DstAccentLight}" CornerRadius="3" Margin="-3,-2" />
+                <Border BorderThickness="1" BorderBrush="{StaticResource DstAccentLight}" CornerRadius="3" Margin="-3,-2" />
             </FocusAdornerTemplate>
         </Setter>
         <Setter Property="Template">
             <ControlTemplate TargetType="ctl:TriggerSwitch">
                 <Grid Background="Transparent" ColumnDefinitions="Auto,7,Auto" VerticalAlignment="Center">
-                    <TextBlock Grid.Column="0"
-                               x:Name="Caption"
+                    <TextBlock x:Name="Caption"
                                Text="{TemplateBinding Caption}"
-                               Foreground="{DynamicResource DstMutedFg}"
-                               FontFamily="Arial"
-                               FontSize="12"
+                               Foreground="{StaticResource DstMutedFg}"
                                VerticalAlignment="Center" />
                     <Border Grid.Column="2"
                             x:Name="Track"
                             Width="26" Height="14"
                             CornerRadius="7"
-                            Background="{DynamicResource DstSwitchOffTrack}"
-                            BorderBrush="{DynamicResource DstSwitchOffBorder}"
+                            Background="{StaticResource DstSwitchOffTrack}"
+                            BorderBrush="{StaticResource DstSwitchOffBorder}"
                             BorderThickness="1"
                             VerticalAlignment="Center">
                         <Border.Transitions>
@@ -49,7 +39,7 @@
                                  Margin="2,0,0,0"
                                  HorizontalAlignment="Left"
                                  VerticalAlignment="Center"
-                                 Fill="{DynamicResource DstSwitchOffKnob}"
+                                 Fill="{StaticResource DstSwitchOffKnob}"
                                  RenderTransform="translateX(0px)">
                             <Ellipse.Transitions>
                                 <Transitions>
@@ -69,21 +59,18 @@
     </Style>
 
     <Style Selector="ctl|TriggerSwitch:pointerover /template/ Border#Track">
-        <Setter Property="BorderBrush" Value="{DynamicResource DstAccentLight}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DstAccentLight}" />
     </Style>
-    <Style Selector="ctl|TriggerSwitch:pointerover /template/ TextBlock#Caption">
-        <Setter Property="Foreground" Value="{DynamicResource DstFg}" />
-    </Style>
-    <Style Selector="ctl|TriggerSwitch:checked /template/ TextBlock#Caption">
-        <Setter Property="Foreground" Value="{DynamicResource DstFg}" />
+    <Style Selector="ctl|TriggerSwitch:pointerover /template/ TextBlock#Caption, ctl|TriggerSwitch:checked /template/ TextBlock#Caption">
+        <Setter Property="Foreground" Value="{StaticResource DstFg}" />
     </Style>
     <Style Selector="ctl|TriggerSwitch:checked /template/ Border#Track">
-        <Setter Property="Background" Value="{DynamicResource DstStarted}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource DstStarted}" />
+        <Setter Property="Background" Value="{StaticResource DstSwitchOn}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DstSwitchOn}" />
     </Style>
     <Style Selector="ctl|TriggerSwitch:checked:pointerover /template/ Border#Track">
-        <Setter Property="BorderBrush" Value="{DynamicResource DstSwitchOnHover}" />
-        <Setter Property="Background" Value="{DynamicResource DstSwitchOnHover}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DstSwitchOnHover}" />
+        <Setter Property="Background" Value="{StaticResource DstSwitchOnHover}" />
     </Style>
     <Style Selector="ctl|TriggerSwitch:checked /template/ Ellipse#Knob">
         <Setter Property="RenderTransform" Value="translateX(12px)" />

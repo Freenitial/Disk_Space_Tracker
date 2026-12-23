@@ -2,16 +2,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace DiskSpaceTracker.ViewModels.Conditions;
 
-/// <summary>
-/// Base for the seven condition view-models. <see cref="IsEnabled"/> is the user toggle
-/// shown next to each condition row; <see cref="IsSatisfied"/> reflects the most recent
-/// evaluation result and is what subscribers display for visual feedback.
-/// </summary>
+/// <summary>Base of the seven conditions.</summary>
 public abstract partial class ConditionViewModelBase : ViewModelBase
 {
+    /// <summary>The box that ticks the condition: the others are not looked at.</summary>
     [ObservableProperty]
     public partial bool IsEnabled { get; set; }
-
-    [ObservableProperty]
-    public partial bool IsSatisfied { get; set; }
 }

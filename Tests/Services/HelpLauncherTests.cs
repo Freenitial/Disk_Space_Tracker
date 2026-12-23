@@ -1,5 +1,3 @@
-using System;
-using System.IO;
 using DiskSpaceTracker.Services;
 using FluentAssertions;
 using Xunit;

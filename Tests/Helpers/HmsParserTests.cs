@@ -1,4 +1,3 @@
-using System;
 using DiskSpaceTracker.Helpers;
 using FluentAssertions;
 using Xunit;
@@ -42,13 +41,16 @@ public class HmsParserTests
     public void Parse_HugeComponents_DoNotOverflow() =>
         HmsParser.Parse("9999999999:9999999999:9999999999").Should().BeNull();
 
+    // A pasted time may hold no-break spaces.
     [Fact]
-    public void Parse_LongInputWithCleanupChar_DoesNotOverflowStack()
+    public void Parse_IgnoresTheSpacesAroundAPart() =>
+        HmsParser.Parse("\u00A01 :\u202F02\u2007: 03 ").Should().Be(new TimeSpan(1, 2, 3));
+
+    [Fact]
+    public void Parse_AThousandYears_IsTheMost()
     {
-        // Exercises the pooled-heap fallback in Cleanup() for inputs longer than the stack limit.
-        var huge = new string('1', 400) + "：" + new string('2', 400);
-        FluentActions.Invoking(() => HmsParser.Parse(huge)).Should().NotThrow();
-        HmsParser.Parse(huge).Should().BeNull(); // overflows the duration cap
+        HmsParser.Parse("8760000:00:00").Should().Be(TimeSpan.FromDays(365_000));
+        HmsParser.Parse("8760000:00:01").Should().BeNull();
     }
 
     [Theory]
@@ -57,12 +59,6 @@ public class HmsParserTests
     [InlineData(360000, "100:00:00")]
     public void Format_PadsHoursToTwoDigits(int seconds, string expected) =>
         HmsParser.Format(TimeSpan.FromSeconds(seconds)).Should().Be(expected);
-
-    [Theory]
-    [InlineData(3723, "1:02:03")]
-    [InlineData(360000, "100:00:00")]
-    public void FormatLong_DoesNotPadHours(int seconds, string expected) =>
-        HmsParser.FormatLong(TimeSpan.FromSeconds(seconds)).Should().Be(expected);
 
     [Fact]
     public void Format_NegativeSpan_ClampsToZero() =>

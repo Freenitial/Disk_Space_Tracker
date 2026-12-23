@@ -1,8 +1,7 @@
-using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml;
 using DiskSpaceTracker.Interop;
 using DiskSpaceTracker.Services;
 using DiskSpaceTracker.ViewModels;
@@ -10,172 +9,115 @@ using DiskSpaceTracker.ViewModels;
 namespace DiskSpaceTracker.Views;
 
 /// <summary>
-/// Borderless main window:
-/// <list type="bullet">
-/// <item>Title bar drag → <see cref="Window.BeginMoveDrag"/>.</item>
-/// <item>Help (also F1), Minimize and Close buttons in the title bar.</item>
-/// <item>The Auto panel slides in at the bottom and grows the window height.</item>
-/// <item>The Logs sidebar slides in at the right and grows the window width.</item>
-/// <item>Rounded corners on Windows 11, asked of DWM (<see cref="RoundCorners"/>).</item>
-/// </list>
-/// The window is non-resizable with fixed sizes.
+/// The main window. It has no frame of its own: its title bar moves it, and Windows 11 rounds its corners
+/// on request (Windows 10 leaves them square). Its size is fixed; it grows with the Auto panel (below) and
+/// the log (at the right).
 /// </summary>
 public partial class MainWindow : Window
 {
-    /// <summary>Base size with no Auto panel and no Logs sidebar, captured from the XAML-declared
-    /// Width/Height so the base dimensions have a single source of truth (the XAML) instead of
-    /// constants duplicated here.</summary>
-    private double _baseWidth;
-    private double _baseHeight;
-    /// <summary>Height delta when the Auto panel is open: 1px separator + 255px panel.</summary>
-    private const double AutoPanelExpandedHeight = 256;
-    /// <summary>Width gained by the Logs sidebar when shown (matches the LogsBorder.Width).</summary>
-    private const double LogsSidebarWidth = 300;
+    /// <summary>What the Auto panel adds to the height: its separator (1) and itself (255).</summary>
+    private const double AutoPanelHeight = 256;
 
-    /// <summary>The view-model we are currently subscribed to, so we can detach cleanly if the
-    /// DataContext is ever reassigned (otherwise the previous VM and its Logs would strand
-    /// PropertyChanged subscriptions and keep firing into this window).</summary>
-    private MainWindowViewModel? _subscribedVm;
+    /// <summary>What the log adds to the width.</summary>
+    private const double LogsWidth = 300;
+
+    /// <summary>The size without the Auto panel and the log, as the XAML gives it.</summary>
+    private readonly double _baseWidth, _baseHeight;
 
     public MainWindow()
     {
         InitializeComponent();
-        // The XAML-declared Width/Height are the single source of truth for the base size.
-        _baseWidth = Width;
-        _baseHeight = Height;
-        DataContextChanged += OnDataContextChanged;
+        SmoothWheel.Attach(this);
+        (_baseWidth, _baseHeight) = (Width, Height);
     }
 
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
-
-    private void OnDataContextChanged(object? sender, System.EventArgs e)
+    protected override void OnDataContextChanged(EventArgs e)
     {
-        // Detach the currently-bound view-model (and its Logs) before binding the new DataContext.
-        if (_subscribedVm is not null)
+        base.OnDataContextChanged(e);
+        if (DataContext is not MainWindowViewModel vm) return;
+        vm.PropertyChanged += (_, change) =>
         {
-            _subscribedVm.PropertyChanged -= OnViewModelPropertyChanged;
-            _subscribedVm.Logs.PropertyChanged -= OnLogsPropertyChanged;
-            _subscribedVm = null;
-        }
-
-        if (DataContext is MainWindowViewModel vm)
+            if (change.PropertyName == nameof(MainWindowViewModel.AutoPanelOpen)) FitTo(vm);
+        };
+        vm.Logs.PropertyChanged += (_, change) =>
         {
-            vm.PropertyChanged += OnViewModelPropertyChanged;
-            // Subscribe to nested LogsViewModel.IsVisible changes for sidebar resize.
-            vm.Logs.PropertyChanged += OnLogsPropertyChanged;
-            _subscribedVm = vm;
-            ApplyDimensions(vm);
-        }
+            if (change.PropertyName == nameof(LogsViewModel.IsVisible)) FitTo(vm);
+        };
     }
 
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    /// <summary>Size the window for what is open.</summary>
+    private void FitTo(MainWindowViewModel vm)
     {
-        if (e.PropertyName == nameof(MainWindowViewModel.AutoPanelOpen) && DataContext is MainWindowViewModel vm)
-            ApplyDimensions(vm);
-    }
-
-    private void OnLogsPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(LogsViewModel.IsVisible) && DataContext is MainWindowViewModel vm)
-            ApplyDimensions(vm);
-    }
-
-    /// <summary>Recompute and apply window dimensions from the current Auto/Logs state.</summary>
-    private void ApplyDimensions(MainWindowViewModel vm)
-    {
-        var w = _baseWidth + (vm.Logs.IsVisible ? LogsSidebarWidth : 0);
-        var h = _baseHeight + (vm.AutoPanelOpen ? AutoPanelExpandedHeight : 0);
-        Width = w;
-        Height = h;
-        MinWidth = w;
-        MinHeight = h;
-        KeepOnScreen(w, h);
+        MinWidth = Width = _baseWidth + (vm.Logs.IsVisible ? LogsWidth : 0);
+        MinHeight = Height = _baseHeight + (vm.AutoPanelOpen ? AutoPanelHeight : 0);
+        KeepOnScreen();
     }
 
     /// <summary>
-    /// The window grows down (Auto) and to the right (Logs) from where it stands: move it up or left
-    /// when that would take it past the screen's working area (a small screen, a large scaling), so the
-    /// panel does not end up under the taskbar.
+    /// Move the window up or to the left when it has just grown past the working area of its screen (a small
+    /// one, or a large scaling): the Auto panel would be under the taskbar.
     /// </summary>
-    private void KeepOnScreen(double width, double height)
+    private void KeepOnScreen()
     {
         if (!IsVisible || Screens.ScreenFromWindow(this) is not { } screen) return;
-        var area = screen.WorkingArea;
-        var w = (int)Math.Ceiling(width * screen.Scaling);
-        var h = (int)Math.Ceiling(height * screen.Scaling);
-        var x = Math.Max(area.X, Math.Min(Position.X, area.Right - w));
-        var y = Math.Max(area.Y, Math.Min(Position.Y, area.Bottom - h));
-        if (x != Position.X || y != Position.Y) Position = new Avalonia.PixelPoint(x, y);
+        var (area, size) = (screen.WorkingArea, PixelSize.FromSize(new Size(Width, Height), screen.Scaling));
+        var place = new PixelPoint(
+            Math.Max(area.X, Math.Min(Position.X, area.Right - size.Width)),
+            Math.Max(area.Y, Math.Min(Position.Y, area.Bottom - size.Height)));
+        if (place != Position) Position = place;
     }
 
-    protected override void OnOpened(System.EventArgs e)
+    protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
-        RoundCorners();
+        // The color of DstBorder, for the line that Windows 11 draws along the rounded edge.
+        if (TryGetPlatformHandle() is { } window) Dwm.SetBorderColor(window.Handle, 0x50, 0x50, 0x50);
     }
 
-    /// <summary>
-    /// Windows 11 rounds framed windows only: this borderless one opts in through DWM, with the
-    /// theme's border color (DstBorderColor, #505050) for the outline along the rounded edge. The
-    /// window's resizes (Auto panel, Logs sidebar) keep the shape. On Windows 10 the attributes do
-    /// not exist and the calls fail: the corners stay square there, as before.
-    /// </summary>
-    private void RoundCorners()
-    {
-        if (!System.OperatingSystem.IsWindows() || TryGetPlatformHandle() is not { Handle: not 0 } handle) return;
-        var round = Dwm.DWMWCP_ROUND;
-        Dwm.DwmSetWindowAttribute(handle.Handle, Dwm.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
-        // COLORREF is 0x00BBGGRR.
-        var border = 0x00505050;
-        Dwm.DwmSetWindowAttribute(handle.Handle, Dwm.DWMWA_BORDER_COLOR, ref border, sizeof(int));
-    }
+    // ---- The title bar ------------------------------------------------------------------------------
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) WindowDrag.Move(this, e);
     }
+
+    private void OnMinimizeClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
 
     private void OnHelpClick(object? sender, RoutedEventArgs e) => OpenHelp();
 
-    /// <summary>Time of the last F1 press (Environment.TickCount64).</summary>
+    /// <summary>When F1 was last down. Held, the key repeats: that opens one page, not many.</summary>
     private long _lastF1;
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Key != Key.F1 || e.Handled) return;
+        if (e.Handled || e.Key != Key.F1) return;
         e.Handled = true;
-        // A held key repeats: one page, not one per repetition.
-        var now = Environment.TickCount64;
-        var repeated = now - _lastF1 < 1000;
+        var (now, last) = (Environment.TickCount64, _lastF1);
         _lastF1 = now;
-        if (!repeated) OpenHelp();
+        if (now - last > 1000) OpenHelp();
     }
 
-    /// <summary>Open the documentation in the browser; say so when that fails.</summary>
+    /// <summary>Open the documentation in the browser, whose start is not waited for here; say so when it fails.</summary>
     private async void OpenHelp()
     {
         try
         {
-            HelpLauncher.Open();
+            await Task.Run(HelpLauncher.Open);
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
             await new MessageWindow("Help", $"The documentation could not be opened: {ex.Message}").ShowDialog(this);
         }
     }
 
-    private void OnMinimizeClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+    // ---- The main area ------------------------------------------------------------------------------
 
-    private void OnUnitLeftFocus(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel vm) vm.Converter.SetActive(true);
-    }
+    private void OnDrivesOpened(object? sender, EventArgs e) => (DataContext as MainWindowViewModel)?.RefreshDrives();
 
-    private void OnUnitRightFocus(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel vm) vm.Converter.SetActive(false);
-    }
+    private void OnFirstAmountFocus(object? sender, RoutedEventArgs e) => (DataContext as MainWindowViewModel)?.Converter.SetSource(left: true);
+
+    private void OnSecondAmountFocus(object? sender, RoutedEventArgs e) => (DataContext as MainWindowViewModel)?.Converter.SetSource(left: false);
 }

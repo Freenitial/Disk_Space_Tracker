@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.Linq;
 using DiskSpaceTracker.Services;
 using DiskSpaceTracker.ViewModels;
 using FluentAssertions;
@@ -15,7 +13,7 @@ public class ProcessPickerViewModelTests
         public int ListCallCount;
         public StubProcesses(params ProcessGroup[] list) => _list = list;
         public bool Test(string? name, bool shouldExist) => false;
-        public IReadOnlyList<ProcessGroup> ListProcesses(string? filterContains = null)
+        public IReadOnlyList<ProcessGroup> ListProcesses()
         {
             ListCallCount++;
             return _list;
@@ -37,9 +35,11 @@ public class ProcessPickerViewModelTests
         vm.Search = "ch";
         stub.ListCallCount.Should().Be(1);           // keystroke filters the cache, no re-enumeration
         vm.Items.Select(i => i.Name).Should().ContainSingle().Which.Should().Be("chrome");
+        vm.SelectedItem!.Name.Should().Be("chrome", "Enter picks the first match");
 
         vm.Search = "";
         vm.Items.Should().HaveCount(3);              // clearing the filter restores the full list
+        vm.SelectedItem.Should().BeNull();
 
         vm.Refresh();
         stub.ListCallCount.Should().Be(2);           // explicit Refresh re-enumerates

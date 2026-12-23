@@ -3,65 +3,42 @@
 
     <Styles.Resources>
         <ResourceDictionary>
-            <!--
-              Dark theme palette:
-                background #1E1E1E, foreground #F0F0F0,
-                accent #0078D7, button #3C3C3C,
-                plus status colors and the auto-tab muted text shade #EBDEBF.
-            -->
-            <Color x:Key="DstBgColor">#FF1E1E1E</Color>
-            <Color x:Key="DstFgColor">#FFF0F0F0</Color>
-            <Color x:Key="DstAccentColor">#FF0078D7</Color>
-            <!-- Lighter blue used for all hover states (buttons, checkbox/radio borders).
-                 It is distinct from DstAccent so the border stays visible when the inner
-                 area lights up. -->
-            <Color x:Key="DstAccentLightColor">#FF3FA1F5</Color>
-            <Color x:Key="DstButtonColor">#FF3C3C3C</Color>
-            <Color x:Key="DstBorderColor">#FF505050</Color>
-            <Color x:Key="DstAutoMutedColor">#FFEBDEBF</Color>
-            <Color x:Key="DstStartedColor">#FF2ECC71</Color>
-            <Color x:Key="DstPausedColor">#FFF1C40F</Color>
-            <Color x:Key="DstResetColor">#FFBEBEBE</Color>
-            <Color x:Key="DstTabHeaderColor">#FF26262A</Color>
-            <!-- Raised surface: the selected tab and its page, the preset menu. -->
-            <Color x:Key="DstSurfaceColor">#FF2A2B30</Color>
-            <Color x:Key="DstSurfaceBorderColor">#FF3C3E45</Color>
-            <Color x:Key="DstHoverColor">#FF34363D</Color>
-            <Color x:Key="DstMutedFgColor">#FF9A9CA5</Color>
-            <Color x:Key="DstDangerColor">#FFE74C3C</Color>
-            <Color x:Key="DstWarnColor">#FFF39C12</Color>
+            <!-- The colors. The application has a dark theme only. -->
+            <SolidColorBrush x:Key="DstBg" Color="#1E1E1E" />
+            <SolidColorBrush x:Key="DstFg" Color="#F0F0F0" />
+            <SolidColorBrush x:Key="DstMutedFg" Color="#9A9CA5" />
+            <SolidColorBrush x:Key="DstBorder" Color="#505050" />
+            <SolidColorBrush x:Key="DstButton" Color="#3C3C3C" />
+            <SolidColorBrush x:Key="DstAccent" Color="#0078D7" />
+            <!-- Under the pointer: lighter than the accent, so that the border of a button stays visible. -->
+            <SolidColorBrush x:Key="DstAccentLight" Color="#3FA1F5" />
+            <SolidColorBrush x:Key="DstTabHeader" Color="#26262A" />
+            <!-- What is raised: the selected tab and its page, the unit converter, the Presets menu. -->
+            <SolidColorBrush x:Key="DstSurface" Color="#2A2B30" />
+            <SolidColorBrush x:Key="DstSurfaceBorder" Color="#3C3E45" />
+            <SolidColorBrush x:Key="DstHover" Color="#34363D" />
+            <!-- The texts of "Analyze text file" in the Auto tabs. -->
+            <SolidColorBrush x:Key="DstAutoMuted" Color="#EBDEBF" />
+            <SolidColorBrush x:Key="DstDanger" Color="#E74C3C" />
+            <SolidColorBrush x:Key="DstWarn" Color="#F39C12" />
+            <!-- The switches of the triggers (Styles/ControlStyles.axaml). -->
+            <SolidColorBrush x:Key="DstSwitchOn" Color="#2ECC71" />
+            <SolidColorBrush x:Key="DstSwitchOnHover" Color="#45D987" />
+            <SolidColorBrush x:Key="DstSwitchOffTrack" Color="#2E2F35" />
+            <SolidColorBrush x:Key="DstSwitchOffBorder" Color="#5A5C66" />
+            <SolidColorBrush x:Key="DstSwitchOffKnob" Color="#8E909A" />
 
-            <SolidColorBrush x:Key="DstBg" Color="{StaticResource DstBgColor}" />
-            <SolidColorBrush x:Key="DstFg" Color="{StaticResource DstFgColor}" />
-            <SolidColorBrush x:Key="DstAccent" Color="{StaticResource DstAccentColor}" />
-            <SolidColorBrush x:Key="DstAccentLight" Color="{StaticResource DstAccentLightColor}" />
-            <SolidColorBrush x:Key="DstButton" Color="{StaticResource DstButtonColor}" />
-            <SolidColorBrush x:Key="DstBorder" Color="{StaticResource DstBorderColor}" />
-            <SolidColorBrush x:Key="DstAutoMuted" Color="{StaticResource DstAutoMutedColor}" />
-            <SolidColorBrush x:Key="DstStarted" Color="{StaticResource DstStartedColor}" />
-            <SolidColorBrush x:Key="DstPaused" Color="{StaticResource DstPausedColor}" />
-            <SolidColorBrush x:Key="DstReset" Color="{StaticResource DstResetColor}" />
-            <SolidColorBrush x:Key="DstTabHeader" Color="{StaticResource DstTabHeaderColor}" />
-            <SolidColorBrush x:Key="DstSurface" Color="{StaticResource DstSurfaceColor}" />
-            <SolidColorBrush x:Key="DstSurfaceBorder" Color="{StaticResource DstSurfaceBorderColor}" />
-            <SolidColorBrush x:Key="DstHover" Color="{StaticResource DstHoverColor}" />
-            <SolidColorBrush x:Key="DstMutedFg" Color="{StaticResource DstMutedFgColor}" />
-            <SolidColorBrush x:Key="DstDanger" Color="{StaticResource DstDangerColor}" />
-            <SolidColorBrush x:Key="DstWarn" Color="{StaticResource DstWarnColor}" />
-            <!-- Trigger switches (Styles/ControlStyles.axaml). -->
-            <SolidColorBrush x:Key="DstSwitchOffTrack" Color="#FF2E2F35" />
-            <SolidColorBrush x:Key="DstSwitchOffBorder" Color="#FF5A5C66" />
-            <SolidColorBrush x:Key="DstSwitchOffKnob" Color="#FF8E909A" />
-            <SolidColorBrush x:Key="DstSwitchOnHover" Color="#FF45D987" />
+            <!-- The font of what the styles below do not reach (the menu of the text boxes), in place of Fluent's Inter. -->
+            <FontFamily x:Key="ContentControlThemeFontFamily">Arial</FontFamily>
+            <!-- The room that Fluent leaves between the tabs and their page: none here. -->
+            <Thickness x:Key="TabControlTopPlacementItemMargin">0</Thickness>
         </ResourceDictionary>
     </Styles.Resources>
 
     <!--
-      ============== Buttons (custom template) ==============
-      The Fluent default Button changes the inner ContentPresenter's background on hover,
-      which makes it look like the border "shrinks" because the ContentPresenter sits
-      inside the BorderThickness. This template uses a single Border that fills the
-      whole control area; on hover only that Border's Background changes — no shrink.
+      ============== Buttons ==============
+      A template of their own: Fluent's colors what is inside the border under the pointer, and the border seems
+      to shrink. Here the whole surface is one Border.
     -->
     <Style Selector="Button">
         <Setter Property="Background" Value="{StaticResource DstButton}" />
@@ -95,20 +72,18 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <!-- Hover uses the lighter blue so the DstAccent border stays distinct (the border does
-         not visually disappear into the hover fill). Pressed uses the regular accent. -->
     <Style Selector="Button:pointerover /template/ Border#Bg">
         <Setter Property="Background" Value="{StaticResource DstAccentLight}" />
     </Style>
     <Style Selector="Button:pressed /template/ Border#Bg">
         <Setter Property="Background" Value="{StaticResource DstAccent}" />
     </Style>
+    <!-- The Auto button while its panel is open. -->
+    <Style Selector="Button.open">
+        <Setter Property="Background" Value="{StaticResource DstAccent}" />
+    </Style>
 
-    <!--
-      ============== TextBox (no hover/focus color change) ==============
-      The Fluent default switches the chrome on hover/focus. Both visual states are pinned
-      back to the resting palette so the user never sees a color change.
-    -->
+    <!-- ============== Text boxes ============== -->
     <Style Selector="TextBox">
         <Setter Property="Background" Value="{StaticResource DstBg}" />
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
@@ -122,27 +97,12 @@
         <Setter Property="FontFamily" Value="Arial" />
         <Setter Property="FontSize" Value="12" />
     </Style>
-    <Style Selector="TextBox:pointerover">
+    <!-- The same colors under the pointer and with the focus, which Fluent changes. -->
+    <Style Selector="TextBox:pointerover /template/ Border, TextBox:focus /template/ Border">
         <Setter Property="Background" Value="{StaticResource DstBg}" />
         <Setter Property="BorderBrush" Value="{StaticResource DstBorder}" />
     </Style>
-    <Style Selector="TextBox:focus">
-        <Setter Property="Background" Value="{StaticResource DstBg}" />
-        <Setter Property="BorderBrush" Value="{StaticResource DstBorder}" />
-    </Style>
-    <Style Selector="TextBox:pointerover /template/ Border">
-        <Setter Property="Background" Value="{StaticResource DstBg}" />
-        <Setter Property="BorderBrush" Value="{StaticResource DstBorder}" />
-    </Style>
-    <Style Selector="TextBox:focus /template/ Border">
-        <Setter Property="Background" Value="{StaticResource DstBg}" />
-        <Setter Property="BorderBrush" Value="{StaticResource DstBorder}" />
-    </Style>
-    <!--
-      Read-only TextBoxes still gain focus so their content remains selectable and copyable,
-      but the blinking caret is hidden because the user cannot type into them — a blinking
-      cursor would be misleading.
-    -->
+    <!-- A read-only one takes the focus, for its text to be selected and copied, but nothing is typed there. -->
     <Style Selector="TextBox[IsReadOnly=True]">
         <Setter Property="CaretBrush" Value="Transparent" />
     </Style>
@@ -155,7 +115,7 @@
         <Setter Property="Opacity" Value="0.6" />
     </Style>
 
-    <!-- Keyboard focus: a thin light-blue frame around the control instead of Fluent's thick white one. -->
+    <!-- Focus of the keyboard: a thin light-blue frame around the control instead of Fluent's thick white one. -->
     <Style Selector="Button, CheckBox, RadioButton, ComboBox, TabItem">
         <Setter Property="FocusAdorner">
             <FocusAdornerTemplate>
@@ -164,47 +124,46 @@
         </Setter>
     </Style>
 
-    <!-- ============== TextBlock ============== -->
+    <!-- The menu of the text boxes (Cut, Copy, Paste). -->
+    <Style Selector="MenuItem">
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <!-- ============== Texts ============== -->
     <Style Selector="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
         <Setter Property="FontFamily" Value="Arial" />
         <Setter Property="FontSize" Value="12" />
     </Style>
+    <!-- Digits of one width: what changes every second stays in place. -->
+    <Style Selector="TextBlock.mono">
+        <Setter Property="FontFamily" Value="Consolas" />
+    </Style>
 
     <!--
-      ============== CheckBox + RadioButton (custom templates) ==============
-      The Fluent default templates render a ~24px indicator with significant padding.
-      These templates use a minimal layout: a 13×13 indicator on the left and content on
-      the right, which makes the size predictable across themes and versions.
+      ============== Check boxes and radio buttons ==============
+      Templates of their own: a mark of 13 or 12 px, then the text. Fluent's take 24 px, with wide margins.
     -->
-    <Style Selector="CheckBox">
+    <Style Selector="CheckBox, RadioButton">
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
-        <Setter Property="Background" Value="Transparent" />
-        <!-- Default border is DstAccent (blue): no white frames in dark mode. -->
-        <Setter Property="BorderBrush" Value="{StaticResource DstAccent}" />
-        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="MinHeight" Value="0" />
-        <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="HorizontalContentAlignment" Value="Left" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontFamily" Value="Arial" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="CheckBox">
         <Setter Property="Template">
             <ControlTemplate TargetType="CheckBox">
                 <Grid Background="Transparent" ColumnDefinitions="Auto,Auto" VerticalAlignment="Center">
-                    <!-- The box's color is the theme's, not the control's BorderBrush: Fluent's theme sets
-                         that one Transparent while checked (a state setter, which outranks this style). -->
-                    <Border Grid.Column="0"
-                            x:Name="Box"
+                    <!-- Not the BorderBrush of the control, which Fluent makes transparent once checked. -->
+                    <Border x:Name="Box"
                             Width="13" Height="13"
                             Background="Transparent"
                             BorderBrush="{StaticResource DstAccent}"
                             BorderThickness="1"
                             VerticalAlignment="Center">
-                        <!-- Tick stroke is DstAccent (blue check on a transparent box). -->
                         <Path x:Name="Tick"
                               Stretch="Uniform"
                               Margin="1"
@@ -214,12 +173,8 @@
                               Data="M 0,4 L 4,8 L 10,0"
                               IsVisible="False" />
                     </Border>
-                    <!--
-                      Use a TextBlock directly (not a ContentPresenter) so the inline
-                      Foreground attribute on the CheckBox propagates correctly to the label.
-                      A ContentPresenter does not always pass Foreground to the auto-generated
-                      TextBlock it wraps string content in (Avalonia 12 quirk).
-                    -->
+                    <!-- Rather than a ContentPresenter: the TextBlock it makes for a text has the color of the
+                         TextBlock style, not that of the control. -->
                     <TextBlock Grid.Column="1"
                                Margin="3,0,0,0"
                                VerticalAlignment="Center"
@@ -234,7 +189,6 @@
     <Style Selector="CheckBox:checked /template/ Path#Tick">
         <Setter Property="IsVisible" Value="True" />
     </Style>
-    <!-- Hover lightens the border to DstAccentLight; the checked tick stays DstAccent. -->
     <Style Selector="CheckBox:pointerover /template/ Border#Box">
         <Setter Property="BorderBrush" Value="{StaticResource DstAccentLight}" />
     </Style>
@@ -243,32 +197,11 @@
     </Style>
 
     <Style Selector="RadioButton">
-        <Setter Property="Foreground" Value="{StaticResource DstFg}" />
-        <Setter Property="Background" Value="Transparent" />
-        <!-- Default border is DstAccent (blue). -->
-        <Setter Property="BorderBrush" Value="{StaticResource DstAccent}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="MinHeight" Value="0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="HorizontalContentAlignment" Value="Left" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="FontFamily" Value="Arial" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <ControlTemplate TargetType="RadioButton">
                 <Grid Background="Transparent" ColumnDefinitions="Auto,Auto" VerticalAlignment="Center">
-                    <!--
-                      Sizes 12+4 (both even) so both ellipses share the SAME pixel center
-                      after layout rounding. Mixed parities (e.g. 13+6 / 13+5) produce a
-                      sub-pixel center on one of them which renders as a 1px down-right shift.
-                    -->
-                    <Grid Grid.Column="0"
-                          Width="12" Height="12"
-                          VerticalAlignment="Center"
-                          UseLayoutRounding="True">
+                    <!-- Two even sizes, 12 and 4: with an odd one, the dot would be off center by a pixel. -->
+                    <Grid Width="12" Height="12" VerticalAlignment="Center" UseLayoutRounding="True">
                         <Ellipse x:Name="Outer"
                                  Width="12" Height="12"
                                  HorizontalAlignment="Center"
@@ -276,7 +209,6 @@
                                  Stroke="{StaticResource DstAccent}"
                                  StrokeThickness="1"
                                  Fill="Transparent" />
-                        <!-- Inner dot is DstAccent (blue). -->
                         <Ellipse x:Name="Dot"
                                  Width="4" Height="4"
                                  HorizontalAlignment="Center"
@@ -284,7 +216,6 @@
                                  Fill="{StaticResource DstAccent}"
                                  IsVisible="False" />
                     </Grid>
-                    <!-- Same TextBlock approach as the CheckBox template. -->
                     <TextBlock Grid.Column="1"
                                Margin="2,0,0,0"
                                VerticalAlignment="Center"
@@ -299,7 +230,6 @@
     <Style Selector="RadioButton:checked /template/ Ellipse#Dot">
         <Setter Property="IsVisible" Value="True" />
     </Style>
-    <!-- Hover lightens the outer ring + dot to DstAccentLight. -->
     <Style Selector="RadioButton:pointerover /template/ Ellipse#Outer">
         <Setter Property="Stroke" Value="{StaticResource DstAccentLight}" />
     </Style>
@@ -307,12 +237,7 @@
         <Setter Property="Fill" Value="{StaticResource DstAccentLight}" />
     </Style>
 
-    <!--
-      ============== ComboBox (custom template) ==============
-      Compact dropdown: a content area on the left, a small triangle glyph on the right,
-      opening a Popup with a ListBox. Avoids the Fluent default's large chevron and
-      reserved padding.
-    -->
+    <!-- ============== Drop-down lists: compact, with a small triangle in place of Fluent's wide chevron ============== -->
     <Style Selector="ComboBox">
         <Setter Property="Background" Value="{StaticResource DstButton}" />
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
@@ -334,8 +259,7 @@
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{TemplateBinding CornerRadius}">
                         <Grid ColumnDefinitions="*,12">
-                            <ContentControl Grid.Column="0"
-                                            x:Name="ContentPresenter"
+                            <ContentControl x:Name="ContentPresenter"
                                             Padding="{TemplateBinding Padding}"
                                             HorizontalContentAlignment="Left"
                                             VerticalContentAlignment="Center"
@@ -386,11 +310,9 @@
     </Style>
 
     <!--
-      ============== TabControl/TabItem (folder tabs) ==============
-      The selected tab and its page share one raised surface (DstSurface) under a 2px accent bar, so
-      the tab reads as the front of the page; the other tabs sit flat on the window background with
-      muted text. Padding=0 so the inner Canvas (515 wide) fits inside a 517 wide TabControl with
-      only the 1+1 px border on each side.
+      ============== Tabs ==============
+      The selected tab and its page are one raised surface, under a bar of 2 px; the other tabs lie flat on the
+      background, their text muted. No padding: the page (515 wide) fills the TabControl (517) but its borders.
     -->
     <Style Selector="TabControl">
         <Setter Property="Background" Value="{StaticResource DstSurface}" />
@@ -432,8 +354,8 @@
         <Setter Property="Template">
             <ControlTemplate TargetType="TabItem">
                 <Panel>
-                    <!-- One pixel lower than the strip: it covers the page's top border, so the
-                         selected tab and its page join without a line between them. -->
+                    <!-- One pixel lower than the strip: it covers the top border of the page, for no line to part
+                         the selected tab from it. -->
                     <Border x:Name="Face"
                             Margin="0,0,0,-1"
                             Background="{TemplateBinding Background}"
@@ -478,17 +400,13 @@
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
     </Style>
 
-    <!-- The LogsSidebar uses a ListBox with a Grid item template rather than a DataGrid
-         (the Avalonia.Controls.DataGrid package is not AOT-compatible). -->
-
-    <!-- ============== Dialog buttons (Report, process picker, messages) ============== -->
+    <!-- ============== The dialogs: the report, the process picker, the messages ============== -->
     <Style Selector="Button.dialog">
         <Setter Property="Padding" Value="14,0" />
         <Setter Property="Height" Value="26" />
         <Setter Property="CornerRadius" Value="3" />
     </Style>
 
-    <!-- Compact list rows (process picker), in step with the rest of the theme. -->
     <Style Selector="ListBox.compact">
         <Setter Property="Background" Value="{StaticResource DstBg}" />
         <Setter Property="BorderBrush" Value="{StaticResource DstBorder}" />
@@ -499,7 +417,7 @@
         <Setter Property="MinHeight" Value="0" />
     </Style>
 
-    <!-- ============== GroupBox-like Border (used in Auto tabs) ============== -->
+    <!-- ============== The two groups at the left of the Auto tabs ============== -->
     <Style Selector="Border.groupSurface">
         <Setter Property="Background" Value="#33000000" />
         <Setter Property="BorderBrush" Value="{StaticResource DstSurfaceBorder}" />
@@ -509,36 +427,30 @@
     </Style>
 
     <!--
-      ============== Title-bar buttons (min, X) ==============
-      Transparent background so the title bar gradient (gray→blue) shines through. Hover
-      and pressed use semi-transparent overlays so the visual feedback works uniformly on
-      both ends of the gradient (gray side and blue side).
+      ============== The buttons of the title bar ==============
+      Veils of white and black: the bar shows through, gray at one end and blue at the other. As in any title
+      bar, they do not take the focus: Tab starts with the first button of the window (F1 opens the help).
     -->
     <Style Selector="Button.titleBarButton">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{StaticResource DstFg}" />
-        <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="0" />
-        <Setter Property="FontFamily" Value="Arial" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Padding" Value="0" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="Bold" />
-        <Setter Property="Padding" Value="0" />
+        <Setter Property="Focusable" Value="False" />
     </Style>
-    <!-- 25% white overlay on hover (subtle lightening, works on gray AND blue). -->
     <Style Selector="Button.titleBarButton:pointerover /template/ Border#Bg">
         <Setter Property="Background" Value="#40FFFFFF" />
     </Style>
-    <!-- 40% black overlay on pressed (clear darken). -->
     <Style Selector="Button.titleBarButton:pressed /template/ Border#Bg">
         <Setter Property="Background" Value="#66000000" />
     </Style>
 
     <!--
-      ============== Preset menu (Controls/PresetMenuButton.axaml) ==============
-      A flat "ghost" button on the tab strip opens a compact menu: borderless rows that light up on
-      hover, the name editor of "Save current…" in place, and a delete glyph that shows on hover and
-      asks for a second click.
+      ============== The Presets menu (Controls/PresetMenuButton.axaml) ==============
+      A flat button on the strip of tabs, and rows without borders. The menu shows the focus of the keyboard as
+      a highlight, not as a frame.
     -->
     <Style Selector="Button.ghost">
         <Setter Property="Background" Value="Transparent" />
@@ -548,21 +460,14 @@
         <Setter Property="Foreground" Value="{StaticResource DstMutedFg}" />
         <Setter Property="FocusAdorner" Value="{x:Null}" />
     </Style>
-    <Style Selector="Button.ghost:pointerover /template/ Border#Bg">
-        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
-    </Style>
-    <Style Selector="Button.ghost:pointerover">
+    <Style Selector="Button.ghost:pointerover, Button.ghost:focus-visible">
         <Setter Property="Foreground" Value="{StaticResource DstFg}" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ Border#Bg, Button.ghost:focus-visible /template/ Border#Bg">
+        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
     </Style>
     <Style Selector="Button.ghost:pressed /template/ Border#Bg">
         <Setter Property="Background" Value="{StaticResource DstHover}" />
-    </Style>
-    <!-- The menu's buttons show keyboard focus as a highlight, not a frame (none after a click). -->
-    <Style Selector="Button.ghost:focus-visible /template/ Border#Bg">
-        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
-    </Style>
-    <Style Selector="Button.ghost:focus-visible">
-        <Setter Property="Foreground" Value="{StaticResource DstFg}" />
     </Style>
 
     <Style Selector="FlyoutPresenter.dstMenu">
@@ -585,14 +490,11 @@
         <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="FocusAdorner" Value="{x:Null}" />
     </Style>
-    <Style Selector="Button.menuItem:pointerover /template/ Border#Bg">
+    <Style Selector="Button.menuItem:pointerover /template/ Border#Bg, Button.menuItem:focus-visible /template/ Border#Bg">
         <Setter Property="Background" Value="{StaticResource DstHover}" />
     </Style>
     <Style Selector="Button.menuItem:pressed /template/ Border#Bg">
         <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
-    </Style>
-    <Style Selector="Button.menuItem:focus-visible /template/ Border#Bg">
-        <Setter Property="Background" Value="{StaticResource DstHover}" />
     </Style>
 
     <Style Selector="Button.menuAction">
@@ -627,10 +529,7 @@
         <Setter Property="Padding" Value="7,0" />
         <Setter Property="BorderBrush" Value="{StaticResource DstAccent}" />
     </Style>
-    <Style Selector="TextBox.menuName:focus /template/ Border">
-        <Setter Property="BorderBrush" Value="{StaticResource DstAccentLight}" />
-    </Style>
-    <Style Selector="TextBox.menuName:pointerover /template/ Border">
+    <Style Selector="TextBox.menuName:pointerover /template/ Border, TextBox.menuName:focus /template/ Border">
         <Setter Property="BorderBrush" Value="{StaticResource DstAccentLight}" />
     </Style>
 
@@ -643,7 +542,6 @@
 
     <Style Selector="Button.deleteGlyph">
         <Setter Property="Opacity" Value="0" />
-        <Setter Property="Width" Value="NaN" />
         <Setter Property="MinWidth" Value="20" />
         <Setter Property="Height" Value="20" />
         <Setter Property="Padding" Value="5,0" />

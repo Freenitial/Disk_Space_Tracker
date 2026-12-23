@@ -3,25 +3,21 @@ using DiskSpaceTracker.Models;
 
 namespace DiskSpaceTracker.ViewModels;
 
-/// <summary>
-/// Three "After:" toggles per trigger: Loop, Bip, Restart. <see cref="ShowRestart"/> is only
-/// true for the Reset trigger; the checkbox is hidden for the other triggers.
-/// </summary>
-public sealed partial class AfterActionsViewModel : ViewModelBase
+/// <summary>What follows the firing of a trigger.</summary>
+public sealed partial class AfterActionsViewModel(AutomationTriggerKind kind) : ViewModelBase
 {
-    public AfterActionsViewModel(AutomationTriggerKind kind)
-    {
-        ShowRestart = kind == AutomationTriggerKind.Reset;
-    }
-
+    /// <summary>Stay armed.</summary>
     [ObservableProperty]
     public partial bool Loop { get; set; }
 
+    /// <summary>Play a sound.</summary>
     [ObservableProperty]
     public partial bool Bip { get; set; }
 
+    /// <summary>Start a session after the reset.</summary>
     [ObservableProperty]
     public partial bool Restart { get; set; }
 
-    public bool ShowRestart { get; }
+    /// <summary>Whether the tab has the Restart box: that of Reset only.</summary>
+    public bool ShowRestart { get; } = kind == AutomationTriggerKind.Reset;
 }

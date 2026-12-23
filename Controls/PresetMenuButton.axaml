@@ -2,8 +2,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DiskSpaceTracker.ViewModels"
              x:Class="DiskSpaceTracker.Controls.PresetMenuButton"
-             x:Name="Root"
-             x:CompileBindings="True"
              x:DataType="vm:PresetSelectorViewModel">
 
     <Button x:Name="RootButton"
@@ -13,8 +11,8 @@
             VerticalAlignment="Stretch"
             VerticalContentAlignment="Center">
         <StackPanel Orientation="Horizontal" Spacing="5">
-            <!-- The flyout's content is a logical child of this button: a "Button.ghost TextBlock"
-                 style would reach the menu too, so the caption follows the button here. -->
+            <!-- The color of the button, by a binding: the menu is a logical child of it, and a style
+                 "Button.ghost TextBlock" would reach its texts too. -->
             <TextBlock Text="Presets"
                        VerticalAlignment="Center"
                        Foreground="{Binding $parent[Button].Foreground}" />
@@ -25,14 +23,13 @@
         </StackPanel>
 
         <Button.Flyout>
-            <!-- Standard show mode: the menu stays open while the pointer moves to the name editor. -->
             <Flyout Placement="BottomEdgeAlignedRight"
                     ShowMode="Standard"
                     FlyoutPresenterClasses="dstMenu"
                     Opening="OnFlyoutOpening"
                     Closed="OnFlyoutClosed">
-                <StackPanel Width="220" Spacing="1">
-                    <!-- "Save current…": the button, or in its place the name editor. -->
+                <StackPanel x:Name="Menu" Width="220" Spacing="1">
+                    <!-- "Save current…", or in its place the name box. -->
                     <Button Classes="menuItem"
                             Command="{Binding BeginSaveCommand}"
                             Click="OnBeginSaveClick"
@@ -50,7 +47,8 @@
                                  Classes="menuName"
                                  Height="24"
                                  PlaceholderText="Preset name"
-                                 Text="{Binding NewName, Mode=TwoWay}"
+                                 AutomationProperties.Name="Preset name"
+                                 Text="{Binding NewName}"
                                  KeyDown="OnNameKeyDown" />
                         <Button Grid.Column="1"
                                 Classes="menuAction"
@@ -62,7 +60,7 @@
                         </Button>
                     </Grid>
 
-                    <Border Height="1" Margin="4,3" Background="{DynamicResource DstSurfaceBorder}" />
+                    <Border Height="1" Margin="4,3" Background="{StaticResource DstSurfaceBorder}" />
 
                     <!-- A long list scrolls instead of running off the screen. -->
                     <ScrollViewer MaxHeight="312" HorizontalScrollBarVisibility="Disabled">
@@ -73,9 +71,9 @@
                                           Background="Transparent"
                                           ColumnDefinitions="*,Auto"
                                           PointerExited="OnRowPointerExited">
-                                        <Button Grid.Column="0"
-                                                Grid.ColumnSpan="2"
+                                        <Button Grid.ColumnSpan="2"
                                                 Classes="menuItem"
+                                                AutomationProperties.Name="{Binding}"
                                                 Tag="{Binding}"
                                                 Click="OnApplyClick">
                                             <TextBlock Text="{Binding}"
@@ -83,12 +81,14 @@
                                                        TextTrimming="CharacterEllipsis"
                                                        ToolTip.Tip="{Binding}" />
                                         </Button>
-                                        <!-- First click arms it ("Delete"), the second deletes. -->
+                                        <!-- A first click turns it into "Delete", a second one deletes. -->
                                         <Button Grid.Column="1"
                                                 Classes="deleteGlyph"
+                                                AutomationProperties.Name="{Binding StringFormat='Delete {0}'}"
                                                 Margin="0,0,3,0"
                                                 Tag="{Binding}"
                                                 Click="OnDeleteClick"
+                                                LostFocus="OnDeleteLostFocus"
                                                 Content="✕" />
                                     </Grid>
                                 </DataTemplate>
@@ -98,7 +98,7 @@
 
                     <TextBlock Classes="muted"
                                Text="No presets yet"
-                               IsVisible="{Binding #Root.((vm:PresetSelectorViewModel)DataContext).PresetNames.Count, Converter={StaticResource IsZeroConverter}}"
+                               IsVisible="{Binding !PresetNames.Count}"
                                Margin="10,4,10,6" />
                 </StackPanel>
             </Flyout>

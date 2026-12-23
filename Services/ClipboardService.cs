@@ -1,50 +1,24 @@
-using System;
-using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input.Platform;
-using Microsoft.Extensions.Logging;
+using DiskSpaceTracker.Models;
 
 namespace DiskSpaceTracker.Services;
 
-/// <summary>
-/// Clipboard wrapper. Avalonia's clipboard is reachable from any <see cref="TopLevel"/>; we
-/// pick the main window from the desktop lifetime so view-models can copy without holding
-/// a reference to a specific view.
-/// </summary>
-public sealed class ClipboardService : IClipboardService
+/// <summary>Copies through the main window: Avalonia's clipboard belongs to one.</summary>
+public sealed class ClipboardService(ILogService log) : IClipboardService
 {
-    private readonly ILogger<ClipboardService> _logger;
-
-    public ClipboardService(ILogger<ClipboardService> logger) => _logger = logger;
-
     public async Task SetTextAsync(string text)
     {
-        var clipboard = ResolveClipboard();
-        if (clipboard is null) return;
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime { MainWindow.Clipboard: { } clipboard }) return;
         try
         {
-            // No ConfigureAwait(false): the clipboard is UI-thread-affine, so the continuation must
-            // stay on the captured (UI) synchronization context.
             await clipboard.SetTextAsync(text);
         }
         catch (Exception ex)
         {
-            // Another program holding the clipboard makes Avalonia give up after a few attempts: a
-            // copy that fails must not end the application (the copy commands are async void).
-            _logger.LogWarning(ex, "Copy to the clipboard failed");
+            // Another program holds the clipboard: Avalonia gives up after a few attempts.
+            log.Log(LogMode.Error, $"Copy failed: {ex.Message}");
         }
-    }
-
-    private static IClipboard? ResolveClipboard()
-    {
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-        {
-            var window = desktop.MainWindow;
-            if (window is null) return null;
-            return TopLevel.GetTopLevel(window)?.Clipboard;
-        }
-        return null;
     }
 }

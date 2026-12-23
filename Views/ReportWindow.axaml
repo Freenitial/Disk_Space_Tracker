@@ -3,12 +3,10 @@
         xmlns:vm="using:DiskSpaceTracker.ViewModels"
         x:Class="DiskSpaceTracker.Views.ReportWindow"
         x:DataType="vm:ReportWindowViewModel"
-        x:CompileBindings="True"
         Title="Disk Space Report"
         Width="780" Height="560"
         MinWidth="500" MinHeight="380"
-        Icon="avares://Disk_Space_Tracker/Assets/logo_48.png"
-        Background="{DynamicResource DstBg}"
+        Background="{StaticResource DstBg}"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
 
@@ -19,8 +17,7 @@
                 <Button Classes="dialog" Content="Close" Click="OnClose" IsCancel="True" />
             </StackPanel>
         </Border>
-        <TextBox x:Name="ReportText"
-                 Text="{Binding Content}"
+        <TextBox Text="{Binding Content}"
                  IsReadOnly="True"
                  AcceptsReturn="True"
                  TextWrapping="NoWrap"

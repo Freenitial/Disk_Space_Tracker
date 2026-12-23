@@ -5,44 +5,30 @@
              xmlns:ctl="using:DiskSpaceTracker.Controls"
              x:Class="DiskSpaceTracker.Views.AutomationPanel"
              x:DataType="vm:AutomationPanelViewModel"
-             x:CompileBindings="True"
              Width="535"
              Height="255">
 
-    <!--
-      Layout:
-        - Header strip at the top (y=10..30) with: 'Auto-Trigger:' label, 4 TriggerSwitch toggles,
-          a 'Logs' button on the right edge, and a 'Presets' dropdown at top-right of the tabs.
-        - TabControl below at (9, 38).
-    -->
-    <Canvas Background="{DynamicResource DstBg}">
+    <Canvas Background="{StaticResource DstBg}">
         <TextBlock Canvas.Left="10" Canvas.Top="12" Width="97" Height="20"
                    Text="Auto-Trigger :"
-                   FontFamily="Arial" FontSize="13" FontWeight="Bold" />
+                   FontSize="13" FontWeight="Bold" />
 
-        <!-- The 4 trigger switches: Start, Pause, Resume, Reset -->
+        <!-- The switches that arm the triggers -->
         <StackPanel Canvas.Left="118" Canvas.Top="11" Height="20"
                     Orientation="Horizontal" Spacing="20">
-            <ctl:TriggerSwitch Caption="Start"
-                               IsChecked="{Binding StartTab.IsActive, Mode=TwoWay}" />
-            <ctl:TriggerSwitch Caption="Pause"
-                               IsChecked="{Binding PauseTab.IsActive, Mode=TwoWay}" />
-            <ctl:TriggerSwitch Caption="Resume"
-                               IsChecked="{Binding ResumeTab.IsActive, Mode=TwoWay}" />
-            <ctl:TriggerSwitch Caption="Reset"
-                               IsChecked="{Binding ResetTab.IsActive, Mode=TwoWay}" />
+            <ctl:TriggerSwitch Caption="Start" IsChecked="{Binding StartTab.IsActive}" />
+            <ctl:TriggerSwitch Caption="Pause" IsChecked="{Binding PauseTab.IsActive}" />
+            <ctl:TriggerSwitch Caption="Resume" IsChecked="{Binding ResumeTab.IsActive}" />
+            <ctl:TriggerSwitch Caption="Reset" IsChecked="{Binding ResetTab.IsActive}" />
         </StackPanel>
 
-        <!-- 'Logs' toggle button -->
         <Button Canvas.Left="464" Canvas.Top="11" Width="58" Height="20"
-                Content="{Binding Logs.IsVisible, Converter={StaticResource LogsArrowConverter}}"
+                AutomationProperties.Name="Logs"
+                Content="{Binding Logs.IsVisible, Converter={StaticResource LogsCaption}}"
                 Command="{Binding Logs.ToggleCommand}" />
 
-        <!--
-          TabControl height = 205 (= tab strip ~22 + 2 border + 179 content area + 2 buffer).
-          12px of outer padding remains BELOW the TabControl (255 - 38 header - 205 = 12).
-        -->
-        <TabControl Canvas.Left="9" Canvas.Top="38" Width="517" Height="205"
+        <!-- 203 high: the strip of tabs (22), the borders of the page (2) and its content (179). 12 are left below. -->
+        <TabControl Canvas.Left="9" Canvas.Top="40" Width="517" Height="203"
                     ItemsSource="{Binding Tabs}">
             <TabControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:AutomationTabViewModel">
@@ -56,9 +42,8 @@
             </TabControl.ContentTemplate>
         </TabControl>
 
-        <!-- 'Presets' dropdown overlays the right side of the tab strip; declared after the
-             TabControl so it paints on top. Rendered via DataTemplate -> PresetMenuButton. -->
-        <ContentControl Canvas.Left="405" Canvas.Top="39" Width="120" Height="21"
-                        Content="{Binding Presets}" />
+        <!-- Over the right end of the tab strip: after the TabControl, so that it is drawn on top. -->
+        <ctl:PresetMenuButton Canvas.Left="405" Canvas.Top="41" Width="120" Height="21"
+                              DataContext="{Binding Presets}" />
     </Canvas>
 </UserControl>

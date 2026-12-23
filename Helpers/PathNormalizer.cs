@@ -1,41 +1,21 @@
-using System;
-
 namespace DiskSpaceTracker.Helpers;
 
 /// <summary>
-/// Fast path normalization that does NOT touch the disk (no Path.GetFullPath which resolves
-/// symlinks, hits the working directory, etc.): trim quotes, expand environment variables and
-/// normalize slashes. Long paths need no "\\?\" prefix: .NET handles them, and the manifest declares
-/// long-path awareness. Designed to be called inside hot loops.
+/// Reads a path as the user types it, without touching the disk (no Path.GetFullPath). Long paths need no
+/// "\\?\" prefix: .NET handles them, and the manifest declares long-path awareness.
 /// </summary>
 public static class PathNormalizer
 {
+    /// <summary>The path to use: without the quotes and spaces around it, its %VARIABLES% replaced, its '/' turned into '\'.</summary>
+    public static string Normalize(string path) => Environment.ExpandEnvironmentVariables(Unquote(path)).Replace('/', '\\');
+
     /// <summary>
-    /// Normalize a user-provided path. Returns an empty string for null or whitespace inputs.
+    /// Drop the spaces and the quotes around a typed text. Double quotes go from either end, even alone (no
+    /// path holds one); single ones only as a pair, since a name may begin or end with an apostrophe.
     /// </summary>
-    public static string Normalize(string? path)
+    public static string Unquote(string text)
     {
-        if (string.IsNullOrWhiteSpace(path)) return string.Empty;
-
-        // Fast path for already-clean paths: no env vars to expand, no forward slashes to flip, no
-        // surrounding quotes/whitespace to trim. This is the common case in the per-tick hot loop and
-        // avoids all the allocations below.
-        if (path.IndexOf('%') < 0
-            && path.IndexOf('/') < 0
-            && !char.IsWhiteSpace(path[0]) && !char.IsWhiteSpace(path[^1])
-            && path[0] is not ('"' or '\'') && path[^1] is not ('"' or '\''))
-        {
-            return path;
-        }
-
-        return Environment.ExpandEnvironmentVariables(path.Trim().Trim('"', '\''))
-            .Replace('/', '\\');
-    }
-
-    /// <summary>True when the path contains an unescaped wildcard '*' or '?'.</summary>
-    public static bool HasWildcard(string? s)
-    {
-        if (string.IsNullOrEmpty(s)) return false;
-        return s.IndexOfAny(['*', '?']) >= 0;
+        text = text.Trim().Trim('"').Trim();
+        return text is ['\'', .., '\''] ? text[1..^1].Trim() : text;
     }
 }

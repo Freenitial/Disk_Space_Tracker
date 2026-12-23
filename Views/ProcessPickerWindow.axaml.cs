@@ -2,28 +2,23 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
-using Avalonia.Markup.Xaml;
 using DiskSpaceTracker.ViewModels;
 
 namespace DiskSpaceTracker.Views;
 
-/// <summary>
-/// Modal process picker. Closes with the picked process name (without ".exe") or null on
-/// cancel. The view-model is recreated by DI on every open so the list is fresh.
-/// </summary>
+/// <summary>The process picker: it closes with the name chosen, without ".exe", or null.</summary>
 public partial class ProcessPickerWindow : Window
 {
     public ProcessPickerWindow()
     {
         InitializeComponent();
+        SmoothWheel.Attach(this);
     }
 
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
-
-    protected override void OnOpened(System.EventArgs e)
+    protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
-        this.FindControl<TextBox>("SearchBox")?.Focus();
+        SearchBox.Focus();
     }
 
     // A double-click picks the row under the pointer, not one on the scroll bar or the empty space.

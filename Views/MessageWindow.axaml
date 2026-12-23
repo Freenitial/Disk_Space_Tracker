@@ -1,12 +1,10 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="DiskSpaceTracker.Views.MessageWindow"
-        x:CompileBindings="True"
         Width="380" Height="160"
         SizeToContent="Height"
         CanResize="False"
-        Icon="avares://Disk_Space_Tracker/Assets/logo_48.png"
-        Background="{DynamicResource DstBg}"
+        Background="{StaticResource DstBg}"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
     <DockPanel Margin="14" LastChildFill="True">

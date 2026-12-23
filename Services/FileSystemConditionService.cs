@@ -1,159 +1,111 @@
-using System;
-using System.IO;
-using System.Threading;
 using DiskSpaceTracker.Helpers;
 using DiskSpaceTracker.Interop;
 
 namespace DiskSpaceTracker.Services;
 
-/// <summary>
-/// File-existence and file-locked condition evaluators. Wildcards are supported on the leaf
-/// segment via
-/// <see cref="Directory.EnumerateFiles(string, string, SearchOption)"/> /
-/// <see cref="Directory.EnumerateDirectories(string, string, SearchOption)"/> (lazy enumeration,
-/// short-circuits on first match).
-/// </summary>
+/// <inheritdoc />
 public sealed class FileSystemConditionService : IFileSystemConditionService
 {
-    public bool TestExistence(string path, bool shouldExist, bool fileOnly = false, bool directoryOnly = false)
+    public bool TestExistence(string path, bool shouldExist)
     {
-        if (fileOnly && directoryOnly)
-        {
-            fileOnly = false;
-            directoryOnly = false;
-        }
-
         var norm = PathNormalizer.Normalize(path);
-
-        if (!PathNormalizer.HasWildcard(norm))
-        {
-            bool exists = (fileOnly, directoryOnly) switch
-            {
-                (true, _) => File.Exists(norm),
-                (_, true) => Directory.Exists(norm),
-                _ => File.Exists(norm) || Directory.Exists(norm),
-            };
-            return exists == shouldExist;
-        }
-
-        var any = HasMatch(norm,
-            checkFiles: fileOnly || !directoryOnly,
-            checkDirs: directoryOnly || !fileOnly);
-        return any == shouldExist;
+        return (WildcardMatcher.HasWildcard(norm) ? AnyMatch(norm) : Path.Exists(norm)) == shouldExist;
     }
 
-    public bool TestLocked(string path, bool shouldBeUsed, int retries = 1, int retryDelayMs = 100)
+    /// <summary>Whether something matches the pattern (folders only when it ends with '\').</summary>
+    private static bool AnyMatch(string pattern)
     {
-        var norm = PathNormalizer.Normalize(path);
-        // No path, no file: none is in use (as File exist reads an empty path: nothing exists).
-        if (norm.Length == 0) return !shouldBeUsed;
-
-        if (!PathNormalizer.HasWildcard(norm))
-        {
-            // Unknown (the file could not be examined): neither "in use" nor "not in use" is true.
-            return IsFileLocked(norm, retries, retryDelayMs) is { } locked && locked == shouldBeUsed;
-        }
-
-        var dir = Path.GetDirectoryName(norm);
-        var leaf = Path.GetFileName(norm);
-        if (string.IsNullOrEmpty(dir)) dir = ".";
-
-        var unknown = false;
+        var foldersOnly = Path.EndsInDirectorySeparator(pattern);
+        var (folder, leaf) = Split(pattern);
         try
         {
-            foreach (var match in Directory.EnumerateFiles(dir, leaf, SearchOption.TopDirectoryOnly))
+            return (foldersOnly
+                ? Directory.EnumerateDirectories(folder, leaf)
+                : Directory.EnumerateFileSystemEntries(folder, leaf)).Any();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public bool TestLocked(string path, bool shouldBeUsed)
+    {
+        var norm = PathNormalizer.Normalize(path);
+        // No path, no file: none is in use (as File exist reads an empty path: nothing is there).
+        if (norm.Length == 0) return !shouldBeUsed;
+        return (WildcardMatcher.HasWildcard(norm) ? IsAnyInUse(norm) : IsInUse(norm)) == shouldBeUsed;
+    }
+
+    /// <summary>
+    /// Whether a file matching the pattern is in use; null when none is known to be and one could not
+    /// be examined.
+    /// </summary>
+    private static bool? IsAnyInUse(string pattern)
+    {
+        // A pattern that names folders: they are not files.
+        if (Path.EndsInDirectorySeparator(pattern)) return null;
+
+        var (folder, leaf) = Split(pattern);
+        bool? result = false;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, leaf))
             {
-                switch (IsFileLocked(match, retries, retryDelayMs))
+                switch (IsInUse(file))
                 {
-                    case true: return shouldBeUsed;   // one in use: ✓ true, ✗ false
-                    case null: unknown = true; break;
+                    case true: return true;
+                    case null: result = null; break;
                 }
             }
         }
         catch (DirectoryNotFoundException)
         {
-            // No folder, no file: none is in use (as for a single missing file).
-            return !shouldBeUsed;
+            // No folder, no file: none is in use, as for a single missing file.
         }
         catch
         {
-            return false;
+            return null;
         }
-
-        // No match in use: ✗ is true, unless a match could not be examined.
-        return !shouldBeUsed && !unknown;
+        return result;
     }
 
-    private static bool HasMatch(string normPattern, bool checkFiles, bool checkDirs)
+    /// <summary>The folder and the last part of a pattern ("." for a pattern without a folder).</summary>
+    private static (string Folder, string Leaf) Split(string pattern)
     {
-        var dir = Path.GetDirectoryName(normPattern);
-        var leaf = Path.GetFileName(normPattern);
-        if (string.IsNullOrEmpty(dir)) dir = ".";
-
-        try
-        {
-            if (checkFiles)
-            {
-                foreach (var _ in Directory.EnumerateFiles(dir, leaf, SearchOption.TopDirectoryOnly))
-                    return true;
-                if (!checkDirs) return false;
-            }
-            if (checkDirs)
-            {
-                foreach (var _ in Directory.EnumerateDirectories(dir, leaf, SearchOption.TopDirectoryOnly))
-                    return true;
-            }
-        }
-        catch
-        {
-            return false;
-        }
-        return false;
+        pattern = Path.TrimEndingDirectorySeparator(pattern);
+        var folder = Path.GetDirectoryName(pattern);
+        return (string.IsNullOrEmpty(folder) ? "." : folder, Path.GetFileName(pattern));
     }
 
     /// <summary>
-    /// True when another program holds the file open: opening it with no sharing then fails with a
-    /// sharing (or lock) violation, whatever access the other program asked for. The probe asks for
-    /// read access only: a write open is refused on a read-only file or where the user may not write,
-    /// which says nothing about another program, and a read-only file nobody uses is free. A program file
-    /// ("MZ": a running .exe, a loaded .dll) is mapped by Windows without any handle: for it alone, a
-    /// read-write probe meets the mapping, and where writing is refused Windows is asked which
-    /// processes use it (<see cref="FileUsers"/>). A missing file is not in use. Null
-    /// (unknown) when the file cannot be examined at all: not readable, a folder, an invalid name, a
-    /// drive or network error. The probe's own handle is closed at once.
+    /// Whether another program uses the file: opening it with no sharing then fails with a sharing (or
+    /// lock) violation, whatever access the other program asked for. The probe asks for read access
+    /// only: a write open is refused on a read-only file or where the user may not write, which says
+    /// nothing about another program, and a read-only file nobody uses is free. A program file ("MZ": a
+    /// running .exe, a loaded .dll) is mapped by Windows without any handle: a read-write probe meets
+    /// that mapping (on a network share too), and where writing is refused (Program Files, Windows)
+    /// Windows is asked which processes use the file (<see cref="FileUsers"/>), which takes some 30 ms.
+    /// A missing file is not in use. Null when the file cannot be examined (not readable, a folder, an
+    /// invalid name, a drive or network error).
     /// </summary>
-    private static bool? IsFileLocked(string path, int retries, int retryDelayMs)
+    private static bool? IsInUse(string path)
     {
-        // A folder (with or without a trailing '\') is not a file: unknown.
-        if (Directory.Exists(path)) return null;
-
-        for (int attempt = 0; ; attempt++)
+        using var turn = FileTurns.Take(path, alone: true);
+        var probe = OpenExclusively(path, FileAccess.Read, out var isProgram);
+        if (probe == Probe.Free && isProgram)
         {
-            var probe = OpenExclusively(path, FileAccess.Read, out var program);
-            // A program file: a running program or a loaded library is mapped by Windows without a
-            // handle, which a write open meets (a sharing violation; on a network share too). Where
-            // the user may not write (Program Files, Windows, a read-only file), Windows is asked which
-            // processes use the file instead: slower (some 30 ms), so only then.
-            if (probe == Probe.Free && program)
-            {
-                var write = OpenExclusively(path, FileAccess.ReadWrite, out _);
-                if (write == Probe.InUse || (write == Probe.Denied && FileUsers.AnyOther(path) == true))
-                    probe = Probe.InUse;
-            }
-            switch (probe)
-            {
-                case Probe.InUse when attempt < retries:
-                    Thread.Sleep(retryDelayMs);
-                    continue;
-                case Probe.InUse:
-                    return true;
-                case Probe.Free:
-                case Probe.Missing:
-                    return false;
-                default:
-                    return null;
-            }
+            var write = OpenExclusively(path, FileAccess.ReadWrite, out _);
+            return write == Probe.InUse || (write == Probe.Denied && FileUsers.AnyOther(path) == true);
         }
+        return probe switch
+        {
+            Probe.Free => false,
+            Probe.InUse => true,
+            // "C:\Folder\" reads as a missing file: it is a folder, not a file.
+            Probe.Missing => Path.EndsInDirectorySeparator(path) && Directory.Exists(path) ? null : false,
+            _ => null,
+        };
     }
 
     private enum Probe { Free, InUse, Missing, Denied, Unknown }
@@ -161,15 +113,16 @@ public sealed class FileSystemConditionService : IFileSystemConditionService
     private const int ErrorSharingViolation = 32;
     private const int ErrorLockViolation = 33;
 
-    /// <param name="program">Whether the file starts with "MZ" (read through the probe's handle).</param>
-    private static Probe OpenExclusively(string path, FileAccess access, out bool program)
+    /// <summary>Open the file with no sharing, and close it at once. <paramref name="isProgram"/>: it starts with
+    /// "MZ" (read through the same handle).</summary>
+    private static Probe OpenExclusively(string path, FileAccess access, out bool isProgram)
     {
-        program = false;
+        isProgram = false;
         try
         {
-            using var fs = new FileStream(path, FileMode.Open, access, FileShare.None, bufferSize: 0);
+            using var file = new FileStream(path, FileMode.Open, access, FileShare.None, bufferSize: 0);
             Span<byte> head = stackalloc byte[2];
-            program = fs.ReadAtLeast(head, 2, throwOnEndOfStream: false) == 2 && head[0] == 'M' && head[1] == 'Z';
+            isProgram = file.ReadAtLeast(head, 2, throwOnEndOfStream: false) == 2 && head[0] == 'M' && head[1] == 'Z';
             return Probe.Free;
         }
         catch (FileNotFoundException) { return Probe.Missing; }

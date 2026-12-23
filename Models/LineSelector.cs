@@ -1,21 +1,17 @@
-using System.Collections.Generic;
-
 namespace DiskSpaceTracker.Models;
 
 /// <summary>
-/// Parsed line selector for the text-file analyzer: a flag for "any line", explicit positive
-/// 1-based indices, positive ranges, and the negative-from-end forms. <see cref="NeedLastK"/>
-/// is the maximum K such that the selector touches the last K lines — used to size the ring
-/// buffer or trigger the tail-reader. <see cref="IsValid"/> is false when a part of the specification
-/// could not be read (it then selects nothing).
+/// The lines of a file chosen by "At line n°", as ranges sorted and merged. When
+/// <see cref="IsValid"/> is false a part of the text could not be read: nothing is chosen.
 /// </summary>
-public sealed class LineSelector
+/// <param name="IsValid">Whether every part of the text could be read.</param>
+/// <param name="Lines">Lines counted from the first one (1); an open range ends at <see cref="Open"/>.</param>
+/// <param name="LastLines">Lines counted from the last one (1).</param>
+public sealed record LineSelector(
+    bool IsValid,
+    IReadOnlyList<(int First, int Last)> Lines,
+    IReadOnlyList<(int First, int Last)> LastLines)
 {
-    public bool IsValid { get; set; } = true;
-    public bool MatchAny { get; set; }
-    public HashSet<int> PosIndices { get; } = new();
-    public List<(int A, int B)> PosRanges { get; } = new();
-    public HashSet<int> NegIndices { get; } = new();
-    public List<(int A, int B)> NegRanges { get; } = new();
-    public int NeedLastK { get; set; }
+    /// <summary>The end of a range that goes on to the end of the file.</summary>
+    public const int Open = int.MaxValue;
 }

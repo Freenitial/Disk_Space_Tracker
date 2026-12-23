@@ -1,27 +1,18 @@
-using System;
-using System.Collections.Generic;
-using System.Runtime.Versioning;
+using System.Globalization;
+using System.Security;
 using DiskSpaceTracker.Helpers;
-using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 
 namespace DiskSpaceTracker.Services;
 
 /// <summary>
-/// Registry condition evaluator. Hive token tolerant (HKLM, HKEY_LOCAL_MACHINE, with or without
-/// a "Computer\" prefix), 4 evaluation modes selected from the (hasValue, hasData) pair, wildcard
-/// expansion on key segments and on value names.
-///
-/// <para>The shared base hive handle is opened once per <see cref="Test"/> call and is NEVER
-/// disposed by the inner helpers — only sub-keys they open are disposed; disposing the base key
-/// while walking wildcard paths would break multi-segment wildcard lookups. The registry view is
-/// pinned to <see cref="RegistryView.Registry64"/> for a deterministic 64-bit view on this
-/// win-x64 process.</para>
+/// Reads the 64-bit registry. A path is walked one match at a time, up to the first that fits: only the
+/// levels with a wildcard are listed, the parts between them are opened directly (which asks for no
+/// right on the keys above). A key that cannot be opened is skipped like a missing one.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class RegistryConditionService : IRegistryConditionService
 {
-    private static readonly Dictionary<string, RegistryHive> HiveTokens = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, RegistryHive> Hives = new(StringComparer.OrdinalIgnoreCase)
     {
         ["HKLM"] = RegistryHive.LocalMachine,
         ["HKEY_LOCAL_MACHINE"] = RegistryHive.LocalMachine,
@@ -35,318 +26,113 @@ public sealed class RegistryConditionService : IRegistryConditionService
         ["HKEY_CURRENT_CONFIG"] = RegistryHive.CurrentConfig,
     };
 
-    private readonly ILogger<RegistryConditionService> _logger;
+    public bool Test(string key, string? value, string? data, bool shouldExist) => Exists(key, value, data) == shouldExist;
 
-    public RegistryConditionService(ILogger<RegistryConditionService> logger) => _logger = logger;
-
-    public bool Test(string key, string? value, string? data, bool shouldExist)
+    private static bool Exists(string key, string? value, string? data)
     {
-        if (string.IsNullOrWhiteSpace(key)) return !shouldExist;
+        // '/' is an ordinary character of key names ("Content Type\text/html"). A path written with '/'
+        // alone ("HKLM/SOFTWARE/Microsoft") names no hive that way: it is read again with '\'.
+        var path = Environment.ExpandEnvironmentVariables(PathNormalizer.Unquote(key));
+        if (!TrySplit(path, out var hive, out var parts) && !TrySplit(path.Replace('/', '\\'), out hive, out parts)) return false;
 
-        if (!TryParseKey(key, out var hive, out var subPath)) return !shouldExist;
+        // Data without a value name is the default value's.
+        value = value?.Trim();
+        if (value is "@" || (value is null && data is not null) || string.Equals(value, "(Default)", StringComparison.OrdinalIgnoreCase))
+            value = string.Empty;
 
-        var hasValue = value is not null;
-        var normValue = NormalizeValueName(value);
-        var hasData = data is not null;
-        var dataPattern = data ?? string.Empty;
-
-        bool hit;
-        try
-        {
-            hit = TestInProcessView(hive, subPath, hasValue, normValue, hasData, dataPattern);
-        }
-        catch (Exception ex)
-        {
-            // Access-denied vs absent are both treated as "not a hit" for the boolean condition,
-            // but log so the distinction is diagnosable instead of completely silent.
-            _logger.LogDebug(ex, "Registry test failed for key '{Key}'", key);
-            hit = false;
-        }
-        return shouldExist ? hit : !hit;
+        using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+        return AnyKey(root, string.Empty, parts, value, data);
     }
 
-    private static bool TryParseKey(string key, out RegistryHive hive, out string subPath)
+    /// <summary>
+    /// The hive and what follows it. Anything before the hive is ignored ("Computer\HKEY_…", as Registry
+    /// Editor copies it, in any language), and so is the ':' of PowerShell ("HKLM:\…").
+    /// </summary>
+    private static bool TrySplit(string path, out RegistryHive hive, out string[] parts)
     {
-        // '/' is kept: it is an ordinary character in key names ("Content Type\text/html"). A path
-        // written with '/' alone ("HKLM/SOFTWARE/Microsoft") finds no hive that way: it is read with '\'.
-        var expanded = Environment.ExpandEnvironmentVariables(key.Trim().Trim('"', '\''));
-        return TrySplitKey(expanded, out hive, out subPath)
-            || (expanded.Contains('/') && TrySplitKey(expanded.Replace('/', '\\'), out hive, out subPath));
-    }
-
-    private static bool TrySplitKey(string expanded, out RegistryHive hive, out string subPath)
-    {
+        parts = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!Hives.TryGetValue(parts[i].Trim().TrimEnd(':'), out hive)) continue;
+            parts = parts[(i + 1)..];
+            return true;
+        }
         hive = default;
-        subPath = string.Empty;
-
-        var parts = expanded.TrimEnd('\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0) return false;
-
-        int hiveIdx = -1;
-        for (int i = 0; i < parts.Length; i++)
-        {
-            var token = parts[i].Trim().TrimEnd(':').ToUpperInvariant();
-            if (HiveTokens.TryGetValue(token, out var h))
-            {
-                hive = h;
-                hiveIdx = i;
-                break;
-            }
-        }
-        if (hiveIdx < 0) return false;
-
-        subPath = hiveIdx + 1 < parts.Length ? string.Join('\\', parts, hiveIdx + 1, parts.Length - hiveIdx - 1) : string.Empty;
-        return true;
-    }
-
-    private static string NormalizeValueName(string? value)
-    {
-        if (value is null) return string.Empty;
-        var v = value.Trim();
-        return (string.Equals(v, "(Default)", StringComparison.OrdinalIgnoreCase) || v == "@") ? string.Empty : v;
-    }
-
-    private static bool TestInProcessView(RegistryHive hive, string subPath, bool hasValue, string valueName, bool hasData, string dataPattern)
-    {
-        using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
-        var segments = string.IsNullOrEmpty(subPath)
-            ? Array.Empty<string>()
-            : subPath.Split('\\', StringSplitOptions.RemoveEmptyEntries);
-
-        var keyHasWildcard = AnyWildcard(segments);
-        var valueHasWildcard = hasValue && PathNormalizer.HasWildcard(valueName);
-
-        switch (hasValue, hasData)
-        {
-            // (1) Pure key existence.
-            case (false, false):
-                if (!keyHasWildcard)
-                {
-                    var k = FastOpen(baseKey, segments);
-                    try { return k is not null; }
-                    finally { Close(k, baseKey); }
-                }
-                foreach (var _ in ExpandKeyPaths(baseKey, segments)) return true;
-                return false;
-
-            // (2) Value existence (no data check).
-            case (true, false):
-                if (!keyHasWildcard && !valueHasWildcard)
-                {
-                    var k = FastOpen(baseKey, segments);
-                    try
-                    {
-                        if (k is null) return false;
-                        return k.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not null;
-                    }
-                    finally { Close(k, baseKey); }
-                }
-
-                foreach (var rel in ExpandKeyPaths(baseKey, segments))
-                {
-                    var key = OpenRelative(baseKey, rel);
-                    if (key is null) continue;
-                    try
-                    {
-                        if (!valueHasWildcard)
-                        {
-                            if (key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not null)
-                                return true;
-                        }
-                        else
-                        {
-                            foreach (var name in ValueNames(key))
-                            {
-                                if (WildcardMatcher.IsMatch(name, valueName)
-                                    && key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not null)
-                                    return true;
-                            }
-                        }
-                    }
-                    finally { Close(key, baseKey); }
-                }
-                return false;
-
-            // (3) Value data compare.
-            case (true, true):
-                if (!keyHasWildcard && !valueHasWildcard)
-                {
-                    var k = FastOpen(baseKey, segments);
-                    try
-                    {
-                        if (k is null) return false;
-                        var raw = k.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-                        return raw is not null && WildcardMatcher.MatchOrEquals(StringifyValue(raw), dataPattern);
-                    }
-                    finally { Close(k, baseKey); }
-                }
-                foreach (var rel in ExpandKeyPaths(baseKey, segments))
-                {
-                    var key = OpenRelative(baseKey, rel);
-                    if (key is null) continue;
-                    try
-                    {
-                        if (!valueHasWildcard)
-                        {
-                            var raw = key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-                            if (raw is not null && WildcardMatcher.MatchOrEquals(StringifyValue(raw), dataPattern))
-                                return true;
-                        }
-                        else
-                        {
-                            foreach (var name in ValueNames(key))
-                            {
-                                if (!WildcardMatcher.IsMatch(name, valueName)) continue;
-                                var raw = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-                                if (raw is not null && WildcardMatcher.MatchOrEquals(StringifyValue(raw), dataPattern))
-                                    return true;
-                            }
-                        }
-                    }
-                    finally { Close(key, baseKey); }
-                }
-                return false;
-
-            // (4) Default-value compare (no value name supplied, but data is).
-            case (false, true):
-                if (!keyHasWildcard)
-                {
-                    var k = FastOpen(baseKey, segments);
-                    try
-                    {
-                        if (k is null) return false;
-                        var raw = k.GetValue(string.Empty, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-                        return raw is not null && WildcardMatcher.MatchOrEquals(StringifyValue(raw), dataPattern);
-                    }
-                    finally { Close(k, baseKey); }
-                }
-                foreach (var rel in ExpandKeyPaths(baseKey, segments))
-                {
-                    var key = OpenRelative(baseKey, rel);
-                    if (key is null) continue;
-                    try
-                    {
-                        var raw = key.GetValue(string.Empty, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-                        if (raw is not null && WildcardMatcher.MatchOrEquals(StringifyValue(raw), dataPattern))
-                            return true;
-                    }
-                    finally { Close(key, baseKey); }
-                }
-                return false;
-        }
-    }
-
-    /// <summary>Dispose an opened key, but never the shared base key.</summary>
-    private static void Close(RegistryKey? key, RegistryKey baseKey)
-    {
-        if (key is not null && !ReferenceEquals(key, baseKey)) key.Dispose();
-    }
-
-    private static bool AnyWildcard(string[] segments)
-    {
-        for (int i = 0; i < segments.Length; i++)
-            if (PathNormalizer.HasWildcard(segments[i])) return true;
         return false;
     }
 
-    private static RegistryKey? FastOpen(RegistryKey baseKey, string[] segments)
+    /// <summary>
+    /// Whether a key at <paramref name="path"/> + <paramref name="rest"/> under <paramref name="parent"/>
+    /// holds the value and the data asked for.
+    /// </summary>
+    private static bool AnyKey(RegistryKey parent, string path, ReadOnlySpan<string> rest, string? value, string? data)
     {
-        if (segments.Length == 0) return baseKey;
-        RegistryKey? current = null;
-        try
+        while (rest.Length > 0 && !WildcardMatcher.HasWildcard(rest[0]))
         {
-            current = baseKey.OpenSubKey(segments[0]);
-            for (int i = 1; i < segments.Length && current is not null; i++)
-            {
-                var next = current.OpenSubKey(segments[i]);
-                current.Dispose();
-                current = next;
-            }
-            return current;
+            path = path.Length == 0 ? rest[0] : $@"{path}\{rest[0]}";
+            rest = rest[1..];
         }
-        catch
+
+        using var key = Open(parent, path);
+        if (key is null) return false;
+        if (rest.Length == 0) return value is null || HasValue(key, value, data);
+
+        foreach (var name in Names(key, static k => k.GetSubKeyNames()))
         {
-            current?.Dispose();
-            return null;
+            // A listed key exists, even one that cannot be opened: nothing more to ask for a key alone.
+            if (WildcardMatcher.IsMatch(name, rest[0])
+                && ((rest.Length == 1 && value is null) || AnyKey(key, name, rest[1..], value, data)))
+                return true;
         }
+        return false;
+    }
+
+    /// <summary>Whether the key has a value of that name (or pattern) holding that data (or any).</summary>
+    private static bool HasValue(RegistryKey key, string name, string? data)
+    {
+        if (!WildcardMatcher.HasWildcard(name)) return Fits(name);
+        foreach (var candidate in Names(key, static k => k.GetValueNames()))
+        {
+            if (WildcardMatcher.IsMatch(candidate, name) && Fits(candidate)) return true;
+        }
+        return false;
+
+        bool Fits(string name) =>
+            Attempt(() => key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames)) is { } found
+            && (data is null || Texts(found).Any(text => WildcardMatcher.IsMatch(text, data)) || IsHexadecimalOf(found, data));
     }
 
     /// <summary>
-    /// Open a key found by a wildcard walk, or null when it cannot be read: a key the user may not open
-    /// (HKLM\SECURITY, HKU\S-1-5-19…) is skipped like a missing one, so the search goes on with the
-    /// other matches instead of failing as a whole.
+    /// The texts a value's data is compared as: a string as stored, a multi-string joined with commas,
+    /// binary data as "01-AF-3C", and a number as Registry Editor shows it (0x0000000a, 10) or signed (-1).
     /// </summary>
-    private static RegistryKey? OpenRelative(RegistryKey baseKey, string rel)
+    private static IEnumerable<string> Texts(object data) => data switch
     {
-        if (string.IsNullOrEmpty(rel)) return baseKey;
-        try { return baseKey.OpenSubKey(rel); }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>The value names of <paramref name="key"/>, or none when they cannot be listed.</summary>
-    private static string[] ValueNames(RegistryKey key)
-    {
-        try { return key.GetValueNames(); }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException)
-        {
-            return Array.Empty<string>();
-        }
-    }
-
-    /// <summary>
-    /// Lazily yield the relative paths that match a wildcarded segment list. Only opens the
-    /// child keys necessary at each level — no recursive enumeration. Never disposes the shared
-    /// base key (only the per-level sub-keys it opens).
-    /// </summary>
-    private static IEnumerable<string> ExpandKeyPaths(RegistryKey baseKey, string[] segments)
-    {
-        if (segments.Length == 0)
-        {
-            yield return string.Empty;
-            yield break;
-        }
-
-        var current = new List<string> { string.Empty };
-        for (int i = 0; i < segments.Length; i++)
-        {
-            var seg = segments[i];
-            var next = new List<string>();
-            foreach (var rel in current)
-            {
-                var k = OpenRelative(baseKey, rel);
-                if (k is null) continue;
-                try
-                {
-                    string[] subKeys;
-                    try { subKeys = k.GetSubKeyNames(); }
-                    catch { continue; }
-
-                    foreach (var name in subKeys)
-                    {
-                        if (WildcardMatcher.IsMatch(name, seg))
-                            next.Add(string.IsNullOrEmpty(rel) ? name : $"{rel}\\{name}");
-                    }
-                }
-                finally { Close(k, baseKey); }
-            }
-            current = next;
-            if (current.Count == 0) yield break;
-        }
-
-        foreach (var rel in current) yield return rel;
-    }
-
-    private static string StringifyValue(object value) => value switch
-    {
-        null => string.Empty,
-        byte[] bytes => BitConverter.ToString(bytes),
-        string[] strings => string.Join(',', strings),
-        // Numbers (DWORD as int, QWORD as long) in the invariant culture: a typed "-1" must match
-        // whatever the user's regional settings write as a minus sign.
-        IFormattable number => number.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
-        _ => value.ToString() ?? string.Empty,
+        byte[] bytes => [BitConverter.ToString(bytes)],
+        string[] strings => [string.Join(',', strings)],
+        int number => [Invariant($"{number}"), Invariant($"{(uint)number}"), Invariant($"0x{number:x8}")],
+        long number => [Invariant($"{number}"), Invariant($"{(ulong)number}"), Invariant($"0x{number:x16}")],
+        _ => [data.ToString() ?? string.Empty],
     };
+
+    private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
+
+    /// <summary>Whether <paramref name="text"/> is the number in hexadecimal, however many zeros lead it ("0xA").</summary>
+    private static bool IsHexadecimalOf(object data, string text) =>
+        text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+        && ulong.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var typed)
+        && data switch { int number => typed == (uint)number, long number => typed == (ulong)number, _ => false };
+
+    /// <summary>The key at <paramref name="path"/>, or null when it is missing or cannot be opened.</summary>
+    private static RegistryKey? Open(RegistryKey parent, string path) => Attempt(() => parent.OpenSubKey(path));
+
+    private static string[] Names(RegistryKey key, Func<RegistryKey, string[]> list) => Attempt(() => list(key)) ?? [];
+
+    /// <summary>What the registry answers, or null when it refuses (HKLM\SECURITY, HKU\S-1-5-19…, a name
+    /// too long to be one).</summary>
+    private static T? Attempt<T>(Func<T?> read) where T : class
+    {
+        try { return read(); }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException or ArgumentException) { return null; }
+    }
 }

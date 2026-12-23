@@ -7,12 +7,12 @@ for those who want to compile the application themselves.
 ## Prerequisites
 
 - **Windows 10 version 1809 (build 17763) or later**, 64-bit.
-- **.NET 11 SDK** (rc.2 or later).
+- **.NET 11 SDK**.
 - For the single-file `Release` publish only: **Visual Studio 2022 Build Tools** or later (or the
   full IDE) with the **Desktop development with C++** workload and a **Windows 10/11 SDK**: Native AOT
   links with the MSVC linker. The `Debug` build does **not** need it.
 
-Every package, Avalonia 12.1 (stable) included, comes from nuget.org ([`NuGet.Config`](NuGet.Config));
+Every package comes from nuget.org ([`NuGet.Config`](NuGet.Config));
 `dotnet restore` pulls them automatically.
 
 ## Get the code
@@ -47,7 +47,7 @@ Output:
 bin\Release\net11.0-windows10.0.17763.0\win-x64\publish\Disk_Space_Tracker.exe
 ```
 
-A standalone, single-file application (~27 MB) that needs no .NET runtime on the target machine. The
+A standalone, single-file application (~25 MB) that needs no .NET runtime on the target machine. The
 .NET SDK finds the MSVC linker by itself (through `vswhere.exe`), so a plain terminal works; a Developer
 PowerShell is not needed — and better avoided: with a user profile path that has accents, it garbles the
 path and dotnet fails.
@@ -55,26 +55,10 @@ path and dotnet fails.
 > The published file is `Disk_Space_Tracker.exe` — upload it as the GitHub release asset under that
 > exact name (the README's download link points to it).
 
-### Check the compiled XAML
-
-The .NET 11 rc.2 SDK publishes Native AOT "optimized" by default (`UseOptimizedPublish`: Compile
-only, not Build), which skips Avalonia's XAML compiler. That exe still links, comes out several MB
-smaller, and dies at start with `XamlLoadException: No precompiled XAML found for DiskSpaceTracker.App`.
-`DiskSpaceTracker.csproj` sets `UseOptimizedPublish=false` for `Release`, and `build.cmd` checks the
-result. To check a published exe by hand (both lines must say `True`):
-
-```powershell
-$exe  = (Resolve-Path 'bin\Release\net11.0-windows10.0.17763.0\win-x64\publish\Disk_Space_Tracker.exe').Path
-$text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($exe))
-$address = [Text.Encoding]::GetEncoding(28591).GetString([Text.Encoding]::Unicode.GetBytes('avares://Disk_Space_Tracker/App.axaml'))
-'App.axaml: {0}' -f $text.Contains($address.Substring(0, $address.Length - 1))
-'XamlIlPopulate: {0}' -f $text.Contains('XamlIlPopulate')
-```
-
-Then start the exe and make sure its window stays up.
-
 ### Troubleshooting
 
+- The exe closes at once, without a window: it was published without Avalonia's compiled XAML. Use Avalonia
+  12.2 or later with the final .NET 11 SDK. `build.cmd` starts the exe to make sure that its window opens.
 - `vswhere.exe not found`: no Visual Studio (nor its Build Tools) is installed. Install the Visual Studio
   Build Tools with the **Desktop development with C++** workload.
 - `vswhere.exe failed to locate Visual Studio with Microsoft.VisualStudio.Component.VC.Tools.x86.x64`: the
@@ -95,9 +79,9 @@ token. From a terminal in the repository folder, with the token plugged in:
 .\sign.cmd
 ```
 
-`build.cmd` stops at the first failure (dotnet missing, the previous exe still open, a failing test, a
-failed publish, a library left beside the exe, an exe without its compiled XAML) and then leaves no `Disk_Space_Tracker.exe` in `build\`: the exe
-is put there only once everything passed.
+`build.cmd` stops at the first failure: dotnet missing, the previous exe still open, a failing test, a
+failed publish, a library left beside the exe, or an exe whose window does not open. The new
+`Disk_Space_Tracker.exe` reaches `build\` only once everything passed; until then there is none.
 
 `sign.cmd`:
 
@@ -119,6 +103,7 @@ is typed in the token's own dialog.
 ```
 DiskSpaceTracker.slnx          Solution
 DiskSpaceTracker.csproj        Application project (WinExe, Native AOT)
+Directory.Build.props          Shared compiler settings
 Directory.Packages.props       Central package versions
 NuGet.Config                   Package source (nuget.org)
 App.axaml(.cs), Program.cs     Application bootstrap
@@ -130,15 +115,15 @@ Composition/                   Dependency-injection registration
 Controls/                      Custom Avalonia controls
 Converters/                    Value converters for bindings
 docs/                          help.html (embedded in the exe, opened by "?" and F1), README screenshots
-Helpers/                       Pure helpers (parsing, formatting, path/wildcard utilities)
-Interop/                       P/Invoke (PDH performance counters, DWM window attributes)
+Helpers/                       Reading (durations, line selectors, text files, paths), formatting, wildcards, report
+Interop/                       Windows calls (disk counters, programs using a file, ANSI code page, window edge and move, wheel)
 Json/                          Source-generated JSON serialization context
 Models/                        Domain types and enums
 Services/                      Application services and their interfaces
 Styles/                        Theme and control styles
 ViewModels/                    MVVM view-models
 Views/                         Windows and views (XAML + code-behind)
-Tests/                         xUnit test project
+Tests/                         xUnit tests (the windows are driven without a screen by Avalonia.Headless)
 ```
 
 ## Technical notes
@@ -146,8 +131,8 @@ Tests/                         xUnit test project
 - **MVVM** with [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) source generators.
 - **AOT/trim friendly**: no reflection-based serialization or bindings; JSON uses a source-generated
   context and XAML bindings are compiled.
-- Performance counters use the PDH API via `[LibraryImport]` rather than
-  `System.Diagnostics.PerformanceCounter`, which is not Native AOT-compatible.
+- The disk speeds come from the counters of the volume (`IOCTL_DISK_PERFORMANCE`), read through
+  `[LibraryImport]`: no administrator rights, and none of the slow start of the performance counter API.
 - Skia and HarfBuzz are statically linked and rendering is done in software (the renderer uses no GPU
   and needs no OpenGL or ANGLE library), producing a single `.exe`.
 - The documentation (`docs/help.html`, English and French) is a self-contained page embedded in the exe

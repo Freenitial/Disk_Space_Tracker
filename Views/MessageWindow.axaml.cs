@@ -1,29 +1,23 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml;
 
 namespace DiskSpaceTracker.Views;
 
-/// <summary>Information modal with a single OK button.</summary>
+/// <summary>A message, until OK is pressed.</summary>
 public partial class MessageWindow : Window
 {
-    public MessageWindow()
-    {
-        InitializeComponent();
-    }
+    public MessageWindow() => InitializeComponent();
 
     public MessageWindow(string title, string message) : this()
     {
         Title = title;
-        if (this.FindControl<TextBlock>("MessageText") is { } text) text.Text = message;
+        MessageText.Text = message;
     }
 
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
-
-    protected override void OnOpened(System.EventArgs e)
+    protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
-        this.FindControl<Button>("OkButton")?.Focus();
+        OkButton.Focus();
     }
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();

@@ -1,15 +1,11 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json.Serialization;
 using DiskSpaceTracker.Json;
 
 namespace DiskSpaceTracker.Models.Presets;
 
 /// <summary>
-/// Root preset DTO persisted to disk as JSON. The <see cref="Items"/> dictionary keys are
-/// user-defined preset names; values capture a complete snapshot of the four trigger tabs
-/// plus the master toggles. Source-generated serialization keeps everything AOT-safe.
+/// What presets.json holds. Every property has a default, for a file edited by hand or written by another
+/// version: a missing or null one takes it.
 /// </summary>
 public sealed class PresetData
 {
@@ -48,23 +44,45 @@ public sealed class PresetData
     }
 }
 
-/// <summary>One preset entry: master toggles plus per-tab settings.</summary>
+/// <summary>A preset: which triggers it arms, and their settings by the name of their tab.</summary>
 public sealed class PresetEntry
 {
     public PresetTriggerToggles Toggles { get; set => field = value ?? new(); } = new();
     public Dictionary<string, PresetTabData> Tabs { get; set => field = PresetData.IgnoringCase(value); } = PresetData.IgnoringCase<PresetTabData>(null);
 }
 
-/// <summary>State of the four "Auto-Trigger" master switches at save time.</summary>
+/// <summary>The four "Auto-Trigger" switches.</summary>
 public sealed class PresetTriggerToggles
 {
     public bool Start { get; set; }
     public bool Pause { get; set; }
     public bool Resume { get; set; }
     public bool Reset { get; set; }
+
+    /// <summary>The switch of a trigger (an indexer is not written to the file).</summary>
+    public bool this[AutomationTriggerKind kind]
+    {
+        get => kind switch
+        {
+            AutomationTriggerKind.Start => Start,
+            AutomationTriggerKind.Pause => Pause,
+            AutomationTriggerKind.Resume => Resume,
+            _ => Reset,
+        };
+        set
+        {
+            switch (kind)
+            {
+                case AutomationTriggerKind.Start: Start = value; break;
+                case AutomationTriggerKind.Pause: Pause = value; break;
+                case AutomationTriggerKind.Resume: Resume = value; break;
+                default: Reset = value; break;
+            }
+        }
+    }
 }
 
-/// <summary>Settings for a single trigger tab: All/Any, After-actions, and 7 conditions.</summary>
+/// <summary>The settings of a trigger, as its tab has them.</summary>
 public sealed class PresetTabData
 {
     public bool AllConditions { get; set; } = true;

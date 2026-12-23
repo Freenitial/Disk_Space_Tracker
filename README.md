@@ -10,7 +10,7 @@ A compact Windows GUI to **track the free space of a drive in real time**, see w
 * 🔻🔺 **Deltas**: **Current difference** since Start, **Added diff** and **Deleted diff** — the peak of the session while their **Max** box is ticked (the default), the current value otherwise.
 * 📎 **One-click copy** in **Bytes / MB / GB** (tick **Copy unit** to append the unit).
 * 🔁 **Unit Conversion** between B, KB, MB and GB.
-* 📈 **Disk speeds**: read & write in MB/s, from the Windows performance counters.
+* 📈 **Disk speeds**: read & write in MB/s.
 * 🧰 **Automation**: four triggers (**Start / Pause / Resume / Reset**), each armed by its switch and fired by **All** or **Any** of its conditions.
 * 💼 **Presets**: save and restore a whole automation setup, named right in the Presets menu.
 * 🧾 **Logs & Report**: a log of every event, and a report with the values at each automatic action, ready to copy.
@@ -43,13 +43,13 @@ Each **trigger** fires once its conditions are met, only from the state it appli
 
 ### Conditions (per trigger)
 
-* ⌛ **Wait time**: `HH:MM:SS`, `MM:SS` or seconds, with a live countdown.
+* ⌛ **Wait time**: `HH:MM:SS`, `MM:SS` or seconds, with a live countdown. With **Loop**, cycles last exactly the wait.
 * ▶️ **Execute, then wait closing**: runs an EXE, BAT/CMD, PS1, MSI, shortcut or any command line, and waits for it to exit.
 * 📄 **File exist** / 🔒 **File locked**: a path, wildcards allowed (`C:\Logs\*.log`).
 * 🧠 **Process exist**: a name (wildcards allowed) or a process ID.
-* 🧱 **Registry entry**: a key, with an optional **Value** and/or **Data** (exact or wildcard; numbers in decimal, binary as `01-AF-3C`, case ignored).
+* 🧱 **Registry entry**: a key, with an optional **Value** and/or **Data** (exact or wildcard; numbers in decimal or `0x` hexadecimal, binary as `01-AF-3C`, case ignored).
 * 📝 **Analyze text file**: picks lines (`-1` last line, `5:10`, `any`…) and compares them with a text:
-  `=` / `!=` (a selected line equals it / *no* selected line equals it), `*` / `!*` (contains / *none* contains), `Starts`, `Ends`; case ignored. Reads UTF-8 and UTF-16 (with BOM); in ANSI files, plain ASCII only.
+  `=` / `!=` (a selected line equals it / *no* selected line equals it), `*` / `!*` (contains / *none* contains), `Starts`, `Ends`; case ignored. Reads UTF-8, UTF-16 and ANSI files.
 
 ### After-actions
 
@@ -105,4 +105,3 @@ Most users don't need this — just download the executable above. To compile it
 
 * Windows 10 (1809 or later) or 11, 64-bit
 * Fixed drives only (internal disks and most external hard disks; not USB sticks, network or optical drives).
-* For disk speeds: the Windows performance counters (LogicalDisk) must be enabled.

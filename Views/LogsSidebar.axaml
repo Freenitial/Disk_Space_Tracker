@@ -3,96 +3,59 @@
              xmlns:vm="using:DiskSpaceTracker.ViewModels"
              xmlns:m="using:DiskSpaceTracker.Models"
              x:Class="DiskSpaceTracker.Views.LogsSidebar"
-             x:DataType="vm:LogsViewModel"
-             x:CompileBindings="True"
-             Background="{DynamicResource DstBg}"
-             Padding="0"
-             Margin="0">
+             x:DataType="vm:LogsViewModel">
 
-    <!--
-      We deliberately do NOT use DataGrid here: the Avalonia 12 Fluent DataGrid template
-      reserves a sort glyph + selector area on every column header that truncates short
-      labels on narrow widths, and the cells inherit a 12px ContentPresenter padding that
-      shifts row text ~1cm to the right and chops it. A plain ListBox + Grid item template
-      gives total control over every column width and pixel of padding.
-    -->
-    <DockPanel LastChildFill="True">
-        <!-- Column header strip (matches DataGrid header look) -->
+    <UserControl.Styles>
+        <Style Selector="Grid.cells > TextBlock">
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+    </UserControl.Styles>
+
+    <!-- A list with a grid per row rather than Avalonia's DataGrid, which is not AOT-compatible, and whose
+         headers and cells keep more room for themselves than these narrow columns have. -->
+    <DockPanel>
         <Border DockPanel.Dock="Top"
                 Height="22"
-                Background="{DynamicResource DstTabHeader}"
-                BorderBrush="{DynamicResource DstBorder}"
+                Background="{StaticResource DstTabHeader}"
+                BorderBrush="{StaticResource DstBorder}"
                 BorderThickness="0,0,0,1">
-            <Grid ColumnDefinitions="62,62,*">
-                <TextBlock Grid.Column="0" Text="Time"
-                           Padding="4,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource DstFg}"
-                           FontFamily="Arial" FontSize="12" />
-                <TextBlock Grid.Column="1" Text="Mode"
-                           Padding="4,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource DstFg}"
-                           FontFamily="Arial" FontSize="12" />
-                <TextBlock Grid.Column="2" Text="Event"
-                           Padding="4,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource DstFg}"
-                           FontFamily="Arial" FontSize="12" />
+            <Grid Classes="cells" ColumnDefinitions="62,62,*">
+                <TextBlock Text="Time" />
+                <TextBlock Grid.Column="1" Text="Mode" />
+                <TextBlock Grid.Column="2" Text="Event" />
             </Grid>
         </Border>
 
-        <!-- Rows -->
         <ListBox ItemsSource="{Binding Entries}"
-                 Background="{DynamicResource DstBg}"
+                 AutomationProperties.Name="Log"
+                 Background="Transparent"
                  BorderThickness="0"
                  Padding="0"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemContainerTheme>
                 <ControlTheme TargetType="ListBoxItem">
-                    <Setter Property="Padding" Value="0" />
-                    <Setter Property="Margin" Value="0" />
-                    <Setter Property="MinHeight" Value="20" />
-                    <Setter Property="Background" Value="{DynamicResource DstBg}" />
-                    <Setter Property="Foreground" Value="{DynamicResource DstFg}" />
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     <Setter Property="Template">
                         <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="RowBg"
-                                    Background="{TemplateBinding Background}"
-                                    Padding="0">
-                                <ContentPresenter Content="{TemplateBinding Content}"
-                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                  HorizontalAlignment="Stretch"
-                                                  VerticalAlignment="Center"
-                                                  Padding="0" />
-                            </Border>
+                            <ContentPresenter x:Name="Row"
+                                              Background="Transparent"
+                                              Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}" />
                         </ControlTemplate>
                     </Setter>
-                    <Style Selector="^:pointerover /template/ Border#RowBg">
-                        <Setter Property="Background" Value="{DynamicResource DstTabHeader}" />
+                    <Style Selector="^:pointerover /template/ ContentPresenter#Row">
+                        <Setter Property="Background" Value="{StaticResource DstTabHeader}" />
                     </Style>
                 </ControlTheme>
             </ListBox.ItemContainerTheme>
             <ListBox.ItemTemplate>
-                <DataTemplate DataType="m:LogEntry">
-                    <Border BorderBrush="{DynamicResource DstBorder}"
-                            BorderThickness="0,0,0,1"
-                            Padding="0">
-                        <Grid ColumnDefinitions="62,62,*" Height="20">
-                            <TextBlock Grid.Column="0" Text="{Binding TimeText}"
-                                       Padding="4,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource DstFg}"
-                                       FontFamily="Arial" FontSize="12" />
-                            <TextBlock Grid.Column="1" Text="{Binding Mode}"
-                                       Padding="4,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource DstFg}"
-                                       FontFamily="Arial" FontSize="12"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="2" Text="{Binding Message}"
-                                       Padding="4,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource DstFg}"
-                                       FontFamily="Arial" FontSize="12"
-                                       TextTrimming="CharacterEllipsis"
-                                       ToolTip.Tip="{Binding Message}" />
+                <DataTemplate x:DataType="m:LogEntry">
+                    <Border BorderBrush="{StaticResource DstBorder}" BorderThickness="0,0,0,1">
+                        <Grid Classes="cells" ColumnDefinitions="62,62,*" Height="20">
+                            <TextBlock Text="{Binding TimeText}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Mode}" />
+                            <TextBlock Grid.Column="2" Text="{Binding Message}" ToolTip.Tip="{Binding Message}" />
                         </Grid>
                     </Border>
                 </DataTemplate>

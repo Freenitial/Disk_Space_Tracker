@@ -1,38 +1,20 @@
-using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using DiskSpaceTracker.Models;
 using DiskSpaceTracker.Services;
 
 namespace DiskSpaceTracker.ViewModels.Conditions;
 
-/// <summary>"Analyze text file" condition: file path + line content + line selector + comparison operator.</summary>
-public sealed partial class TextFileConditionViewModel : ConditionViewModelBase
+/// <summary>"Analyze text file": whether lines of a file compare with a text.</summary>
+public sealed partial class TextFileConditionViewModel(IDialogService dialogs) : PathConditionViewModel(dialogs)
 {
-    private readonly IDialogService _dialogs;
-
-    public TextFileConditionViewModel(IDialogService dialogs) => _dialogs = dialogs;
-
-    [ObservableProperty]
-    public partial string Path { get; set; } = string.Empty;
-
+    /// <summary>The text to look for.</summary>
     [ObservableProperty]
     public partial string Content { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Line selector. Empty string (the default), the literal "any", or "(any)" all mean
-    /// "match any line". The placeholder shown in the TextBox is "(any)".
-    /// </summary>
+    /// <summary>The lines to look at (see <see cref="Helpers.LineSelectorParser"/>); every line when empty.</summary>
     [ObservableProperty]
     public partial string LineNumber { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial ComparisonOperator Comparison { get; set; } = ComparisonOperator.Equal;
-
-    [RelayCommand]
-    private async Task BrowseAsync()
-    {
-        var picked = await _dialogs.PickFileOrFolderAsync();
-        if (!string.IsNullOrEmpty(picked)) Path = picked;
-    }
 }

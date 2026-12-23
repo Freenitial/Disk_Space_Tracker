@@ -1,19 +1,26 @@
-using System;
-using System.IO;
+using System.Text.Json.Nodes;
+using DiskSpaceTracker.Models;
 using DiskSpaceTracker.Models.Presets;
 using DiskSpaceTracker.Services;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace DiskSpaceTracker.Tests.Services;
 
 public class JsonPresetStoreTests
 {
+    private readonly RecordedLog _log = new();
+
+    private sealed class RecordedLog : ILogService
+    {
+        public readonly List<string> Lines = [];
+        public void Log(LogMode mode, string message, DriveSnapshot? snapshot = null) => Lines.Add($"{mode} - {message}");
+    }
+
     [Fact]
     public void SaveThenLoad_RoundTrips_AndLeavesNoTempFile()
     {
-        var store = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance);
+        var store = new JsonPresetStore(_log);
         store.Save(new PresetData());
 
         var path = Path.Combine(AppContext.BaseDirectory, "presets.json");
@@ -21,6 +28,43 @@ public class JsonPresetStoreTests
         File.Exists(path + ".tmp").Should().BeFalse(); // temp swapped in atomically, not left behind
 
         store.Load().Should().NotBeNull();
+    }
+
+    // A file as version 1.0.4 writes it: read, then written the same. Presets go from one version to another.
+    [Fact]
+    public void TheFile_KeepsItsFormat()
+    {
+        const string file = """
+            {"items": {"mine": {
+              "toggles": {"start": true, "pause": false, "resume": false, "reset": true},
+              "tabs": {"Reset": {
+                "allConditions": false,
+                "after": {"loop": true, "bip": false, "restart": true},
+                "conditions": {
+                  "waitTime": {"enabled": true, "time": "5:00"},
+                  "execute": {"enabled": true, "path": "cmd /c dir"},
+                  "fileExist": {"enabled": true, "shouldExist": false, "path": "a"},
+                  "fileLocked": {"enabled": true, "shouldBeUsed": false, "path": "b"},
+                  "processExist": {"enabled": true, "shouldExist": false, "name": "c"},
+                  "regEntry": {"enabled": true, "shouldExist": false, "key": "d", "value": "e", "data": "f"},
+                  "textFile": {"enabled": true, "path": "g", "content": "h", "lineNumber": "-1", "comparison": 2}
+                }
+              }}
+            }}}
+            """;
+        var path = Path.Combine(AppContext.BaseDirectory, "presets.json");
+        File.WriteAllText(path, file);
+        try
+        {
+            var store = new JsonPresetStore(_log);
+            store.Save(store.Load());
+            static string WithoutSpaces(string json) => JsonNode.Parse(json)!.ToJsonString();
+            WithoutSpaces(File.ReadAllText(path)).Should().Be(WithoutSpaces(file));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     // A file that is not valid JSON is set aside, so the next save does not destroy those presets.
@@ -31,10 +75,11 @@ public class JsonPresetStoreTests
         File.WriteAllText(path, "{ not json");
         try
         {
-            var store = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance);
+            var store = new JsonPresetStore(_log);
             store.Load().Items.Should().BeEmpty();
             File.Exists(path).Should().BeFalse();
             File.ReadAllText(path + ".invalid").Should().Be("{ not json");
+            _log.Lines.Should().ContainSingle().Which.Should().StartWith("Error - presets.json is not valid").And.EndWith("renamed presets.json.invalid");
         }
         finally
         {
@@ -50,7 +95,7 @@ public class JsonPresetStoreTests
         File.WriteAllText(path, """{ "Items": { "p": { "Toggles": { "Start": true } } } }""");
         try
         {
-            var store = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance);
+            var store = new JsonPresetStore(_log);
             store.Load().Items["p"].Toggles.Start.Should().BeTrue();
         }
         finally
@@ -76,7 +121,7 @@ public class JsonPresetStoreTests
             """);
         try
         {
-            var data = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance).Load();
+            var data = new JsonPresetStore(_log).Load();
             data.Items["backup"].Tabs["Start (if reset)"].Conditions.TextFile.Comparison.Should().Be(Models.ComparisonOperator.Contains);
             data.Items["B"].Tabs["reset"].Conditions.TextFile.Comparison.Should().Be(Models.ComparisonOperator.NotContains);
             data.Items["c"].Tabs["Reset"].Conditions.TextFile.Comparison.Should().Be(Models.ComparisonOperator.StartsWith);
@@ -95,7 +140,7 @@ public class JsonPresetStoreTests
     public void Load_InvalidFiles_AreSetAsideSideBySide()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "presets.json");
-        var store = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance);
+        var store = new JsonPresetStore(_log);
         try
         {
             File.WriteAllText(path, "{ first");
@@ -113,17 +158,18 @@ public class JsonPresetStoreTests
     }
 
     // A file that exists but cannot be read is not taken for an empty list (a save would then lose
-    // its presets): Load throws.
+    // its presets): Load throws, and the log says why the menu shows none.
     [Fact]
-    public void Load_UnreadableFile_Throws()
+    public void Load_UnreadableFile_ThrowsAndIsLogged()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "presets.json");
-        var store = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance);
+        var store = new JsonPresetStore(_log);
         store.Save(new PresetData());
         try
         {
             using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
                 store.Invoking(static s => s.Load()).Should().Throw<IOException>();
+            _log.Lines.Should().ContainSingle().Which.Should().StartWith("Error - presets.json could not be read: ");
             store.Load().Should().NotBeNull();
         }
         finally
@@ -137,7 +183,7 @@ public class JsonPresetStoreTests
     public void Load_NullsTakeTheirDefaults()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "presets.json");
-        var store = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance);
+        var store = new JsonPresetStore(_log);
         try
         {
             File.WriteAllText(path, """{ "items": null }""");
@@ -165,11 +211,11 @@ public class JsonPresetStoreTests
     }
 
     [Fact]
-    public void Save_Twice_HitsAtomicReplacePath()
+    public void Save_OverAnExistingFile()
     {
-        var store = new JsonPresetStore(NullLogger<JsonPresetStore>.Instance);
+        var store = new JsonPresetStore(_log);
         store.Save(new PresetData());
-        store.Save(new PresetData()); // second save replaces the existing file via File.Replace
+        store.Save(new PresetData());
         store.Load().Should().NotBeNull();
         File.Exists(Path.Combine(AppContext.BaseDirectory, "presets.json") + ".tmp").Should().BeFalse();
     }

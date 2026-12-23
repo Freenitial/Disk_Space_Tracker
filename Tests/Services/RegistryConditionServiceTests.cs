@@ -1,18 +1,15 @@
-using System.Runtime.Versioning;
 using DiskSpaceTracker.Services;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace DiskSpaceTracker.Tests.Services;
 
-[SupportedOSPlatform("windows")]
 public class RegistryConditionServiceTests
 {
-    private readonly RegistryConditionService _sut = new(NullLogger<RegistryConditionService>.Instance);
+    private readonly RegistryConditionService _sut = new();
 
     [Fact]
-    public void ExistingMultiSegmentKey_IsFound() =>
+    public void ExistingKey_IsFound() =>
         _sut.Test(@"HKLM\SOFTWARE\Microsoft", null, null, shouldExist: true).Should().BeTrue();
 
     [Fact]
@@ -23,10 +20,9 @@ public class RegistryConditionServiceTests
     public void ShouldExistFalse_OnExistingKey_IsFalse() =>
         _sut.Test(@"HKLM\SOFTWARE\Microsoft", null, null, shouldExist: false).Should().BeFalse();
 
-    // A multi-segment WILDCARD path must resolve correctly: the shared base key stays valid for the
-    // whole walk in ExpandKeyPaths rather than being disposed mid-walk and swallowed to "not found".
+    // A pattern in the last part of the key; the parts before it are opened as they are.
     [Fact]
-    public void MultiSegmentWildcardKey_IsFound() =>
+    public void KeyWithAWildcard_IsFound() =>
         _sut.Test(@"HKLM\SOFTWARE\Micro*", null, null, shouldExist: true).Should().BeTrue();
 
     [Fact]

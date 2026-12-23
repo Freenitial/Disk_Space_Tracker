@@ -1,66 +1,41 @@
-using System;
-
 namespace DiskSpaceTracker.Helpers;
 
-/// <summary>
-/// Lightweight wildcard matcher: <c>*</c> matches zero or more characters, <c>?</c> matches a
-/// single character, and the comparison is case-insensitive (invariant-culture uppercase
-/// folding). Avoids allocating a full regex for the hot path.
-/// </summary>
+/// <summary>Compares texts with patterns, without regard to case: '*' is any characters or none, '?' any one character.</summary>
 public static class WildcardMatcher
 {
-    /// <summary>
-    /// Returns true when <paramref name="text"/> matches <paramref name="pattern"/>. Comparison
-    /// is case-insensitive via invariant-culture uppercase folding.
-    /// </summary>
+    /// <summary>Whether a text is a pattern: it holds a '*' or a '?'.</summary>
+    public static bool HasWildcard(ReadOnlySpan<char> text) => text.ContainsAny('*', '?');
+
+    /// <summary>Whether the whole text matches; without a wildcard, the pattern is the text to find.</summary>
     public static bool IsMatch(ReadOnlySpan<char> text, ReadOnlySpan<char> pattern)
     {
-        // Iterative algorithm with two pointers + backtracking on the most recent '*' star.
-        int ti = 0, pi = 0;
-        int starIdx = -1, matchIdx = 0;
+        if (!HasWildcard(pattern)) return text.Equals(pattern, StringComparison.OrdinalIgnoreCase);
 
-        while (ti < text.Length)
+        // Both are read once. After a mismatch, the last '*' takes one character more.
+        int t = 0, p = 0, star = -1, taken = 0;
+        while (t < text.Length)
         {
-            // '*' first: a '*' in the text (a registry value's data) must not consume the pattern's
-            // wildcard as a literal character.
-            if (pi < pattern.Length && pattern[pi] == '*')
+            // '*' first: one in the text (the data of a registry value) is not the pattern's.
+            if (p < pattern.Length && pattern[p] == '*')
             {
-                starIdx = pi;
-                matchIdx = ti;
-                pi++;
+                star = p++;
+                taken = t;
             }
-            else if (pi < pattern.Length && (pattern[pi] == '?' || EqualsIgnoreCase(pattern[pi], text[ti])))
+            else if (p < pattern.Length && (pattern[p] == '?' || char.ToUpperInvariant(pattern[p]) == char.ToUpperInvariant(text[t])))
             {
-                ti++; pi++;
+                t++;
+                p++;
             }
-            else if (starIdx != -1)
+            else if (star >= 0)
             {
-                pi = starIdx + 1;
-                matchIdx++;
-                ti = matchIdx;
+                p = star + 1;
+                t = ++taken;
             }
             else
             {
                 return false;
             }
         }
-
-        while (pi < pattern.Length && pattern[pi] == '*') pi++;
-        return pi == pattern.Length;
-    }
-
-    private static bool EqualsIgnoreCase(char a, char b)
-        => char.ToUpperInvariant(a) == char.ToUpperInvariant(b);
-
-    /// <summary>
-    /// Either an exact case-insensitive equality (when no wildcards) or a wildcard match.
-    /// </summary>
-    public static bool MatchOrEquals(string? text, string? pattern)
-    {
-        if (text is null) return false;
-        if (pattern is null) return false;
-        return PathNormalizer.HasWildcard(pattern)
-            ? IsMatch(text.AsSpan(), pattern.AsSpan())
-            : string.Equals(text, pattern, StringComparison.OrdinalIgnoreCase);
+        return pattern[p..].Trim('*').IsEmpty;
     }
 }
